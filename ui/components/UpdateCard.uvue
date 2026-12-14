@@ -10,10 +10,7 @@
 			</view>
 		</view>
 
-		<view v-if="error" class="result result-error">
-			<text class="result-title">读取失败</text>
-			<text class="result-msg">{{ error }}</text>
-		</view>
+		<ErrorCard v-if="error" :message="error" :on-retry="loadAll" />
 
 		<view v-if="notice" :class="['result', noticeTone]">
 			<text class="result-msg">{{ notice }}</text>
@@ -134,8 +131,12 @@
 
 <script>
 	import { callHost, errorText, textOr } from '../lib/host'
+	import ErrorCard from './ErrorCard.uvue'
 
 	export default {
+		components: {
+			ErrorCard
+		},
 		data() {
 			return {
 				currentVersion: '',

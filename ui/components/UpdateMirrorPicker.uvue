@@ -10,16 +10,15 @@
 			</view>
 		</view>
 
-		<view v-if="error" class="result result-error">
-			<text class="result-title">读取失败</text>
-			<text class="result-msg">{{ error }}</text>
-		</view>
+		<ErrorCard v-if="error" :message="error" :on-retry="load" />
+
+		<LoadingCard v-if="loading && options.length === 0 && !error" />
 
 		<view v-if="notice" :class="['result', noticeTone]">
 			<text class="result-msg">{{ notice }}</text>
 		</view>
 
-		<view class="update-mirror-list">
+		<view v-if="(!loading && !error) || options.length > 0" class="update-mirror-list">
 			<view
 				v-for="opt in options"
 				:key="opt.name"
@@ -47,13 +46,19 @@
 
 <script>
 	import { callHost, errorText, textOr } from '../lib/host'
+	import LoadingCard from './LoadingCard.uvue'
+	import ErrorCard from './ErrorCard.uvue'
 
 	export default {
+		components: {
+			LoadingCard,
+			ErrorCard
+		},
 		data() {
 			return {
 				options: [],
 				mirror: 'github',
-				loading: false,
+				loading: true,
 				busy: '',
 				error: '',
 				notice: '',

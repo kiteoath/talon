@@ -10,10 +10,7 @@
 			</view>
 		</view>
 
-		<view v-if="error" class="result result-error">
-			<text class="result-title">读取失败</text>
-			<text class="result-msg">{{ error }}</text>
-		</view>
+		<ErrorCard v-if="error" :message="error" :on-retry="load" />
 
 		<view v-if="notice" :class="['result', noticeOK ? 'result-ok' : 'result-error']">
 			<text class="result-title">{{ noticeOK ? '已保存' : '操作未完成' }}</text>
@@ -31,9 +28,7 @@
 				</view>
 			</view>
 
-			<view v-if="loading && caps.length === 0" class="empty">
-				<text class="empty-text">正在读取能力列表…</text>
-			</view>
+			<LoadingCard v-if="loading && caps.length === 0" />
 			<view v-else-if="caps.length === 0" class="empty">
 				<text class="empty-text">后端没有返回任何能力</text>
 				<text class="empty-sub">executor.ImplementedCaps() 为空，或当前构建裁剪了执行器。</text>
@@ -69,7 +64,7 @@
 			</view>
 		</view>
 
-		<view v-if="shellEnabled" class="card">
+		<view v-if="shellEnabled && (!loading || caps.length > 0)" class="card">
 			<text class="card-title">shell.exec 细则</text>
 			<text class="card-sub">命令按前缀匹配；留空表示不限制，同时配置时黑名单优先。</text>
 
@@ -86,7 +81,7 @@
 			<text class="field-hint">两者都空表示不限制；同时配置时黑名单优先。</text>
 		</view>
 
-		<view class="card">
+		<view v-if="!loading || caps.length > 0" class="card">
 			<text class="card-title">fs.* 细则</text>
 			<text class="card-sub">限制 fs.read / fs.write / fs.list 只能访问这些路径前缀（含子路径，符号链接会先解析再判断）。</text>
 
@@ -97,7 +92,7 @@
 			</view>
 		</view>
 
-		<view class="card">
+		<view v-if="!loading || caps.length > 0" class="card">
 			<text class="card-title">执行</text>
 
 			<view class="field">
@@ -115,7 +110,7 @@
 			</view>
 		</view>
 
-		<view class="card">
+		<view v-if="!loading || caps.length > 0" class="card">
 			<text class="card-title">说明</text>
 			<text class="legend-note">开关与细则改动会即时写入 {{ policy.configPath || 'config.toml' }}，不需要单独保存按钮。</text>
 			<text class="legend-note">被禁用但当前正在运行的调用不会被打断；切换后下一次调用立即生效，无需重启节点。</text>
@@ -127,8 +122,14 @@
 
 <script>
 	import { callHost, errorText } from '../lib/host'
+	import LoadingCard from './LoadingCard.uvue'
+	import ErrorCard from './ErrorCard.uvue'
 
 	export default {
+		components: {
+			LoadingCard,
+			ErrorCard
+		},
 		data() {
 			return {
 				caps: [],

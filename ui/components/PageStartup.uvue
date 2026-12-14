@@ -10,11 +10,10 @@
 			</view>
 		</view>
 
-		<view v-if="error" class="result result-error">
-			<text class="result-title">读取失败</text>
-			<text class="result-msg">{{ error }}</text>
-		</view>
+		<ErrorCard v-if="error" :message="error" :on-retry="load" />
+		<LoadingCard v-if="!loaded && !error" />
 
+		<view v-if="loaded">
 		<view v-if="notice" :class="['result', noticeClass]">
 			<text class="result-title">{{ noticeTitle }}</text>
 			<text class="result-msg">{{ notice }}</text>
@@ -124,10 +123,7 @@
 				<text class="value value-dim service-detail">{{ service.detail }}</text>
 			</view>
 
-			<view v-if="serviceError" class="result result-error mt-10">
-				<text class="result-title">读取服务状态失败</text>
-				<text class="result-msg">{{ serviceError }}</text>
-			</view>
+			<ErrorCard v-if="serviceError" :message="serviceError" :on-retry="retryService" />
 
 			<view v-if="serviceNotice" :class="['result', serviceNoticeClass, 'mt-10']">
 				<text class="result-title">{{ serviceNoticeTitle }}</text>
@@ -218,16 +214,24 @@
 		</view>
 
 		<text class="tiny dim">开机自启由系统登录项管理；修改后通常在下一次登录时生效。</text>
+		</view>
 	</view>
 </template>
 
 <script>
 	import { callHost, errorText } from '../lib/host'
+	import LoadingCard from './LoadingCard.uvue'
+	import ErrorCard from './ErrorCard.uvue'
 
 	export default {
+		components: {
+			LoadingCard,
+			ErrorCard
+		},
 		data() {
 			return {
 				info: {},
+				loaded: false,
 				loading: true,
 				busy: '',
 				notice: '',
@@ -371,11 +375,15 @@
 				try {
 					const r = await callHost('GetStartup')
 					this.applyInfo(r || {})
+					this.loaded = true
 				} catch (e) {
 					this.error = errorText(e)
 				} finally {
 					this.loading = false
 				}
+			},
+			retryService() {
+				this.loadService(false)
 			},
 			applyInfo(r) {
 				this.info = r || {}

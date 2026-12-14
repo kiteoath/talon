@@ -484,6 +484,9 @@ type HubConfig struct {
 	StateLabel      string   `json:"stateLabel"`
 	Message         string   `json:"message"`
 	Source          string   `json:"source"`
+	// LastSavedAt is the config.toml mtime formatted for display. It is empty
+	// when the file does not exist so the UI can show "从未保存".
+	LastSavedAt string `json:"last_saved_at"`
 }
 
 // GetHubConfig reads optional hub keys from config.toml and falls back to the
@@ -526,6 +529,9 @@ func (h *Hub) GetHubConfig() HubConfig {
 			values.Lockout != "" || len(values.TrustedProxies) > 0 {
 			out.Source = "config.toml（命令行参数可能覆盖）"
 		}
+	}
+	if st, err := os.Stat(out.ConfigPath); err == nil {
+		out.LastSavedAt = st.ModTime().Format("2006-01-02 15:04:05")
 	}
 	if _, err := healthAt(h.client(3*time.Second), out.BaseURL); err == nil {
 		out.Running = true

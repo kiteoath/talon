@@ -124,6 +124,10 @@ export interface VersionInfo {
 	arch: string
 	exePath: string
 	dataDir: string
+	goVersion: string
+	license: string
+	configPath: string
+	logDir: string
 }
 
 export interface ServiceStatus {
@@ -147,6 +151,25 @@ export interface LogInfo {
 	lines: string[]
 	truncated: boolean
 	message: string
+}
+
+export interface HubConfig {
+	port: number
+	baseUrl: string
+	token: string
+	tokenMask: string
+	tokenConfigured: boolean
+	failThreshold: number
+	failWindow: string
+	lockout: string
+	trustedProxies: string[]
+	publicUrl: string
+	configPath: string
+	running: boolean
+	stateLabel: string
+	message: string
+	source: string
+	last_saved_at: string
 }
 
 export interface ActionResult {

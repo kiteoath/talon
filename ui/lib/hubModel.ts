@@ -148,3 +148,37 @@ export function overviewHasProblem(info) {
 		detail.indexOf('无法读取') >= 0 ||
 		detail.indexOf('无法连接') >= 0
 }
+
+/**
+ * Wording shown for the hub config's "上次保存" row.
+ *
+ * GetHubConfig reports the config.toml mtime as last_saved_at (empty when the
+ * file does not exist). The frontend must not cache it locally, so this helper
+ * turns the backend value into the final label on every load.
+ *
+ * @param {string|null|undefined} value last_saved_at from GetHubConfig
+ * @returns {string}
+ */
+export function formatLastSaved(value) {
+	const s = String(value === null || value === undefined ? '' : value).trim()
+	if (s === '') {
+		return '从未保存'
+	}
+	return s
+}
+
+/**
+ * Confirmation text for removing a hub node. The destructive result must be
+ * spelled out before the second click executes the DELETE.
+ *
+ * @param {string} name node display name
+ * @returns {string}
+ */
+export function removeConfirmText(name) {
+	const label = String(name === null || name === undefined ? '' : name).trim()
+	const target = label === '' ? '该节点' : '节点 ' + label
+	return '确定移除' + target + '？移除后该节点会断开连接、审批记录被删除；节点若还在运行会以待批准状态重新连回来。再次点击「确认移除」才会执行。'
+}
+
+/** Built-in local node hint; used as both visible hint and view title. */
+export const LOCAL_NODE_HINT = '内置本机节点，不可操作'

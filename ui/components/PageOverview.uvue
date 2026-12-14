@@ -3,18 +3,17 @@
 		<view class="page-head">
 			<view class="page-head-text">
 				<text class="page-title">概览</text>
-				<text class="page-sub">本机节点与 Hub 的连接状态</text>
+				<text class="page-sub">本机节点与 Hub 的连接状态（附加页）</text>
 			</view>
 			<view class="btn btn-ghost" hover-class="btn-hover" @click="refresh">
 				<text class="btn-text">{{ loading ? '读取中…' : '刷新' }}</text>
 			</view>
 		</view>
 
-		<view v-if="error" class="result result-error">
-			<text class="result-title">读取失败</text>
-			<text class="result-msg">{{ error }}</text>
-		</view>
+		<ErrorCard v-if="error" :message="error" :on-retry="refresh" />
+		<LoadingCard v-if="!error && loading && !ov.state" />
 
+		<view v-if="!error && !(loading && !ov.state)">
 		<view class="card hero">
 			<view class="hero-top">
 				<view :class="['badge', toneClass]">
@@ -94,11 +93,19 @@
 				<text class="value mono">{{ val(ov.configPath) }}</text>
 			</view>
 		</view>
+		</view>
 	</view>
 </template>
 
 <script>
+	import LoadingCard from './LoadingCard.uvue'
+	import ErrorCard from './ErrorCard.uvue'
+
 	export default {
+		components: {
+			LoadingCard,
+			ErrorCard
+		},
 		props: {
 			overview: {
 				type: Object,

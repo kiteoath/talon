@@ -441,6 +441,7 @@ export namespace ui {
 	    stateLabel: string;
 	    message: string;
 	    source: string;
+	    last_saved_at: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new HubConfig(source);
@@ -463,6 +464,7 @@ export namespace ui {
 	        this.stateLabel = source["stateLabel"];
 	        this.message = source["message"];
 	        this.source = source["source"];
+	        this.last_saved_at = source["last_saved_at"];
 	    }
 	}
 	export class HubNode {
@@ -1017,6 +1019,10 @@ export namespace ui {
 	    arch: string;
 	    exePath: string;
 	    dataDir: string;
+	    goVersion: string;
+	    license: string;
+	    configPath: string;
+	    logDir: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new VersionInfo(source);
@@ -1030,6 +1036,10 @@ export namespace ui {
 	        this.arch = source["arch"];
 	        this.exePath = source["exePath"];
 	        this.dataDir = source["dataDir"];
+	        this.goVersion = source["goVersion"];
+	        this.license = source["license"];
+	        this.configPath = source["configPath"];
+	        this.logDir = source["logDir"];
 	    }
 	}
 

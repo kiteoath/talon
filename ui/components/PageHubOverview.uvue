@@ -7,11 +7,10 @@
 			</view>
 		</view>
 
-		<view v-if="error" class="result result-error">
-			<text class="result-title">读取失败</text>
-			<text class="result-msg">{{ error }}</text>
-		</view>
+		<ErrorCard v-if="error" :message="error" :on-retry="load" />
+		<LoadingCard v-if="!loaded && !error" />
 
+		<view v-if="loaded">
 		<view v-if="action.message" :class="['result', action.ok ? 'result-ok' : 'result-error']">
 			<text class="result-title">{{ action.ok ? '已启动' : '启动失败' }}</text>
 			<text class="result-msg">{{ action.message }}</text>
@@ -106,14 +105,21 @@
 				<text class="btn-text">{{ loading ? '读取中…' : '刷新' }}</text>
 			</view>
 		</view>
+		</view>
 	</view>
 </template>
 
 <script>
 	import { callHost, errorText, textOr } from '../lib/host'
 	import { overviewHasProblem, splitCounts } from '../lib/hubModel'
+	import LoadingCard from './LoadingCard.uvue'
+	import ErrorCard from './ErrorCard.uvue'
 
 	export default {
+		components: {
+			LoadingCard,
+			ErrorCard
+		},
 		data() {
 			return {
 				info: {},

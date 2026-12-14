@@ -1175,26 +1175,38 @@ func quoteArg(s string) string {
 
 // ------------------------------------------------------------------ version
 
-// VersionInfo backs the 更新 page header.
+// VersionInfo backs the 更新 / 关于 page header.
 type VersionInfo struct {
-	Current  string `json:"current"`
-	Protocol int    `json:"protocol"`
-	OS       string `json:"os"`
-	Arch     string `json:"arch"`
-	ExePath  string `json:"exePath"`
-	DataDir  string `json:"dataDir"`
+	Current    string `json:"current"`
+	Protocol   int    `json:"protocol"`
+	OS         string `json:"os"`
+	Arch       string `json:"arch"`
+	ExePath    string `json:"exePath"`
+	DataDir    string `json:"dataDir"`
+	GoVersion  string `json:"goVersion"`
+	License    string `json:"license"`
+	ConfigPath string `json:"configPath"`
+	LogDir     string `json:"logDir"`
 }
+
+// LicenseNote is shown on the 关于 page until a repository LICENSE file is
+// added. Keeping it on the backend leaves the frontend row in place.
+const LicenseNote = "未指定（见仓库 LICENSE）"
 
 // GetVersion returns build identity without touching the network.
 func (c *Core) GetVersion() VersionInfo {
 	exe, _ := os.Executable()
 	return VersionInfo{
-		Current:  protocol.Version,
-		Protocol: protocol.Protocol,
-		OS:       runtime.GOOS,
-		Arch:     runtime.GOARCH,
-		ExePath:  exe,
-		DataDir:  c.DataDir,
+		Current:    protocol.Version,
+		Protocol:   protocol.Protocol,
+		OS:         runtime.GOOS,
+		Arch:       runtime.GOARCH,
+		ExePath:    exe,
+		DataDir:    c.DataDir,
+		GoVersion:  runtime.Version(),
+		License:    LicenseNote,
+		ConfigPath: config.Path(c.DataDir),
+		LogDir:     filepath.Join(c.DataDir, "logs"),
 	}
 }
 

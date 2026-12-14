@@ -10,11 +10,10 @@
 			</view>
 		</view>
 
-		<view v-if="error" class="result result-error">
-			<text class="result-title">读取失败</text>
-			<text class="result-msg">{{ error }}</text>
-		</view>
+		<ErrorCard v-if="error" :message="error" :on-retry="load" />
+		<LoadingCard v-if="!loaded && !error" />
 
+		<view v-if="loaded">
 		<view v-if="info.message" class="result result-warn">
 			<text class="result-title">配置提示</text>
 			<text class="result-msg">{{ info.message }}</text>
@@ -197,10 +196,7 @@
 				</view>
 			</view>
 
-			<view v-if="browserError" class="result result-error">
-				<text class="result-title">读取失败</text>
-				<text class="result-msg">{{ browserError }}</text>
-			</view>
+			<ErrorCard v-if="browserError" :message="browserError" :on-retry="loadBrowser" />
 
 			<view v-if="browserNotice.message" :class="['result', browserNoticeTone]">
 				<text class="result-title">{{ browserNotice.title }}</text>
@@ -260,19 +256,25 @@
 		</view>
 
 		<UpdateMirrorPicker />
+		</view>
 	</view>
 </template>
 
 <script>
 	import { callHost, errorText, textOr } from '../lib/host'
 	import { diffDraft, mergeDraft } from '../lib/drafts'
+	import { formatLastSaved } from '../lib/hubModel'
 	import UpdateMirrorPicker from './UpdateMirrorPicker.uvue'
+	import LoadingCard from './LoadingCard.uvue'
+	import ErrorCard from './ErrorCard.uvue'
 
 	const HUB_DRAFT_FIELDS = ['threshold', 'failWindow', 'lockout', 'proxies']
 
 	export default {
 		components: {
-			UpdateMirrorPicker
+			UpdateMirrorPicker,
+			LoadingCard,
+			ErrorCard
 		},
 		props: {
 			draft: {
@@ -300,6 +302,7 @@
 		data() {
 			return {
 				info: {},
+				loaded: false,
 				loading: true,
 				saving: false,
 				resetting: false,
@@ -330,7 +333,6 @@
 					lockout: '',
 					proxies: ''
 				},
-				lastSavedLabel: '—',
 				tokenRevealed: false,
 				tokenConfirm: false,
 				resetConfirm: false,
@@ -349,6 +351,9 @@
 			}
 		},
 		computed: {
+			lastSavedLabel() {
+				return formatLastSaved(this.info && this.info.last_saved_at)
+			},
 			tokenText() {
 				if (!this.info.tokenConfigured) {
 					return '未配置'
@@ -475,6 +480,7 @@
 					const r = await callHost('GetHubConfig')
 					const data = r || {}
 					this.info = data
+					this.loaded = true
 					const loaded = {
 						threshold: data.failThreshold ? String(data.failThreshold) : '',
 						failWindow: data.failWindow || '',
@@ -895,7 +901,6 @@
 					if (r && r.ok) {
 						this.markSaved()
 						await this.load(false)
-						this.lastSavedLabel = this.nowLabel()
 						this.saveResult = {
 							ok: true,
 							title: '已保存',
@@ -917,13 +922,6 @@
 				} finally {
 					this.saving = false
 				}
-			},
-			nowLabel() {
-				const d = new Date()
-				const pad = (n) => {
-					return n < 10 ? '0' + n : String(n)
-				}
-				return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds())
 			}
 		}
 	}

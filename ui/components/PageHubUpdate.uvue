@@ -10,17 +10,16 @@
 			</view>
 		</view>
 
-		<view v-if="error" class="result result-error">
-			<text class="result-title">操作失败</text>
-			<text class="result-msg">{{ error }}</text>
-		</view>
+		<ErrorCard v-if="error" :message="error" :on-retry="loadVersion" title="操作失败" />
 
 		<view v-if="actionResult.title" :class="['result', actionResult.tone === 'ok' ? 'result-ok' : 'result-error']">
 			<text class="result-title">{{ actionResult.title }}</text>
 			<text class="result-msg">{{ actionResult.message }}</text>
 		</view>
 
-		<view class="card">
+		<LoadingCard v-if="!versionLoaded && !error" />
+
+		<view v-if="versionLoaded" class="card">
 			<view class="version-head">
 				<view class="version-brand">
 					<text class="version-name">Talon</text>
@@ -144,11 +143,18 @@
 
 <script>
 	import { callHost, errorText, textOr } from '../lib/host'
+	import LoadingCard from './LoadingCard.uvue'
+	import ErrorCard from './ErrorCard.uvue'
 
 	export default {
+		components: {
+			LoadingCard,
+			ErrorCard
+		},
 		data() {
 			return {
 				version: {},
+				versionLoaded: false,
 				loadingVersion: true,
 				checking: false,
 				applying: false,
@@ -197,6 +203,7 @@
 				try {
 					const v = await callHost('GetVersion')
 					this.version = v || {}
+					this.versionLoaded = true
 				} catch (e) {
 					this.error = errorText(e)
 				} finally {

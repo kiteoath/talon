@@ -25,17 +25,15 @@
 		</view>
 
 		<view v-if="activeTab === 'service'">
-			<view v-if="error" class="result result-error">
-				<text class="result-title">读取失败</text>
-				<text class="result-msg">{{ error }}</text>
-			</view>
+			<ErrorCard v-if="error" :message="error" :on-retry="load" />
+			<LoadingCard v-if="!loaded && !error" />
 
 			<view v-if="folderResult.title" :class="['result', folderResult.ok ? 'result-ok' : 'result-error']">
 				<text class="result-title">{{ folderResult.title }}</text>
 				<text class="result-msg">{{ folderResult.message }}</text>
 			</view>
 
-			<view class="card">
+			<view v-if="loaded" class="card">
 				<view class="card-head-row">
 					<view class="card-head-text">
 						<text class="card-title">{{ fileTitle }}</text>
@@ -101,10 +99,9 @@
 					</view>
 				</view>
 
-				<view v-if="auditError" class="result result-error mt-10">
-					<text class="result-title">读取失败</text>
-					<text class="result-msg">{{ auditError }}</text>
-				</view>
+				<ErrorCard v-if="auditError" :message="auditError" :on-retry="loadAudit" />
+
+				<LoadingCard v-else-if="!auditLoaded" />
 
 				<view v-else-if="!audit.running" class="empty">
 					<text class="empty-text">Hub 审计日志不可用</text>
@@ -144,13 +141,20 @@
 <script>
 	import { callHost, errorText, formatBytes, textOr } from '../lib/host'
 	import { hubLogEmptyText } from '../lib/hubModel'
+	import LoadingCard from './LoadingCard.uvue'
+	import ErrorCard from './ErrorCard.uvue'
 
 	export default {
+		components: {
+			LoadingCard,
+			ErrorCard
+		},
 		data() {
 			return {
 				logs: {
 					lines: []
 				},
+				loaded: false,
 				loading: true,
 				error: '',
 				folderResult: {
@@ -293,6 +297,7 @@
 						data.lines = []
 					}
 					this.logs = data
+					this.loaded = true
 				} catch (e) {
 					this.error = errorText(e)
 					this.logs = {

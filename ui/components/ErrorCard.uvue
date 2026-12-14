@@ -1,0 +1,48 @@
+<template>
+	<view class="result result-error error-card">
+		<text class="result-title">{{ title || '读取失败' }}</text>
+		<text class="result-msg">{{ message || '未知错误' }}</text>
+		<view v-if="hasRetry" class="btn-row error-card-actions">
+			<view class="btn btn-ghost" hover-class="btn-hover" @click="retry">
+				<text class="btn-text">重试</text>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script>
+	export default {
+		props: {
+			message: {
+				type: String,
+				default: ''
+			},
+			title: {
+				type: String,
+				default: '读取失败'
+			},
+			onRetry: {
+				type: Function,
+				default: null
+			}
+		},
+		computed: {
+			hasRetry() {
+				return typeof this.onRetry === 'function'
+			}
+		},
+		methods: {
+			retry() {
+				if (typeof this.onRetry === 'function') {
+					this.onRetry()
+				}
+			}
+		}
+	}
+</script>
+
+<style>
+	.error-card-actions {
+		margin-top: 10px;
+	}
+</style>

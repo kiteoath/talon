@@ -10,17 +10,16 @@
 			</view>
 		</view>
 
-		<view v-if="error" class="result result-error">
-			<text class="result-title">操作失败</text>
-			<text class="result-msg">{{ error }}</text>
-		</view>
+		<ErrorCard v-if="error" :message="error" :on-retry="reloadAll" title="操作失败" />
 
 		<view v-if="actionResult.title" :class="['result', actionResult.tone === 'ok' ? 'result-ok' : 'result-error']">
 			<text class="result-title">{{ actionResult.title }}</text>
 			<text class="result-msg">{{ actionResult.message }}</text>
 		</view>
 
-		<view class="card">
+		<LoadingCard v-if="!versionLoaded && !error" />
+
+		<view v-if="versionLoaded" class="card">
 			<view class="version-head">
 				<view class="version-brand">
 					<text class="version-name">Talon</text>
@@ -43,12 +42,28 @@
 				<text class="value">{{ osLabel }}</text>
 			</view>
 			<view class="kv">
+				<text class="label">运行时</text>
+				<text class="value">{{ val(version.goVersion) }}</text>
+			</view>
+			<view class="kv">
+				<text class="label">许可</text>
+				<text class="value">{{ licenseLabel }}</text>
+			</view>
+			<view class="kv">
 				<text class="label">程序路径</text>
 				<text class="value mono">{{ val(version.exePath) }}</text>
 			</view>
-			<view class="kv kv-last">
+			<view class="kv">
 				<text class="label">数据目录</text>
 				<text class="value mono">{{ val(version.dataDir) }}</text>
+			</view>
+			<view class="kv">
+				<text class="label">配置文件</text>
+				<text class="value mono">{{ val(version.configPath) }}</text>
+			</view>
+			<view class="kv kv-last">
+				<text class="label">日志路径</text>
+				<text class="value mono">{{ val(version.logDir) }}</text>
 			</view>
 		</view>
 
@@ -156,9 +171,7 @@
 				</view>
 			</view>
 
-			<view v-if="uninstallLoading" class="empty">
-				<text class="empty-text">正在检测卸载入口…</text>
-			</view>
+			<LoadingCard v-if="uninstallLoading" />
 			<view v-else-if="!uninstallInfo.available">
 				<view class="result result-warn">
 					<text class="result-title">未找到卸载脚本</text>
@@ -257,11 +270,18 @@
 
 <script>
 	import { callHost, errorText, textOr } from '../lib/host'
+	import LoadingCard from './LoadingCard.uvue'
+	import ErrorCard from './ErrorCard.uvue'
 
 	export default {
+		components: {
+			LoadingCard,
+			ErrorCard
+		},
 		data() {
 			return {
 				version: {},
+				versionLoaded: false,
 				loadingVersion: true,
 				checking: false,
 				applying: false,
@@ -302,6 +322,9 @@
 				const arch = this.version.arch || '—'
 				return os + ' / ' + arch
 			},
+			licenseLabel() {
+				return textOr(this.version.license, '未指定（见仓库 LICENSE）')
+			},
 			canApply() {
 				return !!(this.updateInfo && this.updateInfo.available) && !this.checking && !this.applying
 			},
@@ -340,9 +363,11 @@
 			},
 			async loadVersion() {
 				this.loadingVersion = true
+				this.error = ''
 				try {
 					const v = await callHost('GetVersion')
 					this.version = v || {}
+					this.versionLoaded = true
 				} catch (e) {
 					this.error = errorText(e)
 				} finally {

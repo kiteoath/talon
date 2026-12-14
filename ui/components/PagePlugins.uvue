@@ -3,7 +3,7 @@
 		<view class="page-head">
 			<view class="page-head-text">
 				<text class="page-title">插件</text>
-				<text class="page-sub">cua-driver 元素寻址与浏览器设置</text>
+				<text class="page-sub">扩展能力：浏览器运行时、CUA 插件、更新（附加页）</text>
 			</view>
 			<view :class="['badge', pageBadgeTone]">
 				<text class="badge-text">{{ loading ? '读取中…' : (installed ? '已安装' : '未安装') }}</text>
@@ -12,11 +12,10 @@
 
 		<UpdateCard />
 
-		<view v-if="error" class="result result-error">
-			<text class="result-title">读取失败</text>
-			<text class="result-msg">{{ error }}</text>
-		</view>
+		<ErrorCard v-if="error" :message="error" :on-retry="load" />
+		<LoadingCard v-if="!loaded && !error" />
 
+		<view v-if="loaded">
 		<view v-if="notice" :class="['result', noticeTone]">
 			<text class="result-title">{{ noticeTitle }}</text>
 			<text class="result-msg">{{ notice }}</text>
@@ -96,8 +95,12 @@
 				</view>
 			</view>
 		</view>
+		</view>
 
-		<view class="card">
+		<ErrorCard v-if="browserError" :message="browserError" :on-retry="loadBrowser" />
+		<LoadingCard v-if="!browserLoaded && !browserError" />
+
+		<view v-if="browserLoaded" class="card">
 			<view class="card-head-row">
 				<view class="card-head-text">
 					<view class="browser-head">
@@ -116,11 +119,6 @@
 						<text class="btn-text head-refresh-text">{{ browserLoading ? '刷新中…' : '刷新' }}</text>
 					</view>
 				</view>
-			</view>
-
-			<view v-if="browserError" class="result result-error">
-				<text class="result-title">读取失败</text>
-				<text class="result-msg">{{ browserError }}</text>
 			</view>
 
 			<view v-if="browserNotice.message" :class="['result', browserNoticeTone]">
@@ -220,14 +218,19 @@
 <script>
 	import { callHost, errorText, textOr } from '../lib/host'
 	import UpdateCard from './UpdateCard.uvue'
+	import LoadingCard from './LoadingCard.uvue'
+	import ErrorCard from './ErrorCard.uvue'
 
 	export default {
 		components: {
-			UpdateCard
+			UpdateCard,
+			LoadingCard,
+			ErrorCard
 		},
 		data() {
 			return {
 				status: {},
+				loaded: false,
 				loading: true,
 				busy: '',
 				error: '',
@@ -235,6 +238,7 @@
 				noticeTone: 'result-ok',
 				noticeTitle: '',
 				browserInfo: {},
+				browserLoaded: false,
 				browserPath: '',
 				browserProfileDir: '',
 				browserProxy: '',
@@ -463,6 +467,7 @@
 				try {
 					const r = await callHost('GetCuaStatus')
 					this.status = r || {}
+					this.loaded = true
 				} catch (e) {
 					this.error = errorText(e)
 				} finally {
@@ -598,6 +603,7 @@
 				try {
 					const r = await callHost('GetBrowserSettings')
 					this.applyBrowser(r)
+					this.browserLoaded = true
 				} catch (e) {
 					this.browserError = errorText(e)
 				} finally {

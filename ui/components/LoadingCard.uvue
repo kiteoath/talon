@@ -1,0 +1,52 @@
+<template>
+	<view class="card loading-card">
+		<view class="loading-spinner"></view>
+		<text class="loading-text">{{ text || '加载中…' }}</text>
+	</view>
+</template>
+
+<script>
+	export default {
+		props: {
+			text: {
+				type: String,
+				default: '加载中…'
+			}
+		}
+	}
+</script>
+
+<style>
+	.loading-card {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		padding-top: 20px;
+		padding-bottom: 20px;
+	}
+
+	.loading-spinner {
+		width: 14px;
+		height: 14px;
+		border-radius: 7px;
+		border: 2px solid #34343C;
+		border-top-color: #4ADE80;
+		margin-right: 8px;
+		animation: talon-spin 0.9s linear infinite;
+	}
+
+	.loading-text {
+		font-size: 12px;
+		color: #C9C9D1;
+	}
+
+	@keyframes talon-spin {
+		from {
+			transform: rotate(0deg);
+		}
+		to {
+			transform: rotate(360deg);
+		}
+	}
+</style>

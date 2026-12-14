@@ -20,10 +20,7 @@
 		</view>
 
 		<view v-if="activeTab === 'logs'">
-			<view v-if="logError" class="result result-error">
-				<text class="result-title">读取失败</text>
-				<text class="result-msg">{{ logError }}</text>
-			</view>
+			<ErrorCard v-if="logError" :message="logError" :on-retry="loadLogs" />
 
 			<view v-if="logNotice" :class="['result', logNoticeOK ? 'result-ok' : 'result-error']">
 				<text class="result-title">{{ logNoticeOK ? '日志操作完成' : '日志操作失败' }}</text>
@@ -34,7 +31,9 @@
 				</view>
 			</view>
 
-			<view class="card">
+			<LoadingCard v-if="logLoading && rawLogCount === 0 && !logError" />
+
+			<view v-if="rawLogCount > 0 || (!logLoading && !logError)" class="card">
 				<view class="card-head-row">
 					<view class="card-head-text">
 						<text class="card-title">运行日志</text>
@@ -147,10 +146,9 @@
 					</view>
 				</view>
 
-				<view v-if="auditError" class="result result-error mt-10">
-					<text class="result-title">读取失败</text>
-					<text class="result-msg">{{ auditError }}</text>
-				</view>
+				<ErrorCard v-if="auditError" :message="auditError" :on-retry="loadAudit" />
+
+				<LoadingCard v-else-if="!auditLoaded" />
 
 				<view v-else-if="filteredAuditEntries.length === 0" class="empty">
 					<text class="empty-text">{{ auditEntries.length === 0 ? '还没有审计记录' : '没有匹配的审计记录' }}</text>
@@ -180,8 +178,14 @@
 
 <script>
 	import { callHost, errorText, formatBytes, textOr } from '../lib/host'
+	import LoadingCard from './LoadingCard.uvue'
+	import ErrorCard from './ErrorCard.uvue'
 
 	export default {
+		components: {
+			LoadingCard,
+			ErrorCard
+		},
 		data() {
 			return {
 				activeTab: 'logs',

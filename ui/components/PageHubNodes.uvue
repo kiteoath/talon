@@ -10,10 +10,7 @@
 			</view>
 		</view>
 
-		<view v-if="error" class="result result-error">
-			<text class="result-title">读取失败</text>
-			<text class="result-msg">{{ error }}</text>
-		</view>
+		<ErrorCard v-if="error" :message="error" :on-retry="refresh" />
 
 		<view v-if="notice.message" :class="['result', noticeClass]">
 			<text class="result-title">{{ noticeTitle }}</text>
@@ -41,11 +38,9 @@
 			</view>
 		</view>
 
-		<view v-if="loading && nodes.length === 0" class="card empty">
-			<text class="empty-text">正在读取节点…</text>
-		</view>
-
-		<view v-else-if="!list.running" class="card empty">
+		<LoadingCard v-if="loading && nodes.length === 0" />
+		<view v-else-if="!error">
+		<view v-if="!list.running" class="card empty">
 			<text class="empty-text">Hub 未运行</text>
 			<text class="empty-sub">{{ emptyText }}</text>
 			<text class="empty-sub">到「概览」页启动 Hub 后再刷新。</text>
@@ -126,7 +121,7 @@
 					</view>
 
 					<view class="c-actions" @click.stop>
-						<view v-if="node.builtin" class="row-actions">
+						<view v-if="node.builtin" class="row-actions" :title="localNodeHint">
 							<view class="row-btn row-btn-disabled">
 								<text class="row-btn-text">批准</text>
 							</view>
@@ -136,7 +131,7 @@
 							<view class="row-btn row-btn-disabled">
 								<text class="row-btn-text">移除</text>
 							</view>
-							<text class="row-hint-text">本机节点不可操作</text>
+							<text class="row-hint-text" :title="localNodeHint">{{ localNodeHint }}</text>
 						</view>
 						<view v-else class="row-actions">
 							<view :class="['row-btn', editingTagsId === node.id ? 'row-btn-active' : '', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click.stop="startEditTags(node)">
@@ -220,14 +215,21 @@
 
 			<text class="tiny dim mt-10">Hub 地址：{{ val(list.baseUrl) }}</text>
 		</view>
+		</view>
 	</view>
 </template>
 
 <script>
 	import { callHost, errorText, textOr } from '../lib/host'
-	import { nodeActions, relativeTime, splitCounts } from '../lib/hubModel'
+	import { LOCAL_NODE_HINT, nodeActions, relativeTime, removeConfirmText, splitCounts } from '../lib/hubModel'
+	import LoadingCard from './LoadingCard.uvue'
+	import ErrorCard from './ErrorCard.uvue'
 
 	export default {
+		components: {
+			LoadingCard,
+			ErrorCard
+		},
 		data() {
 			return {
 				list: {
@@ -249,6 +251,9 @@
 			}
 		},
 		computed: {
+			localNodeHint() {
+				return LOCAL_NODE_HINT
+			},
 			nodes() {
 				return this.list && Array.isArray(this.list.nodes) ? this.list.nodes : []
 			},
@@ -391,7 +396,7 @@
 					return
 				}
 				this.pendingRemove = node.id
-				this.setNotice('warn', '确认移除节点 ' + this.val(node.name) + '？这会断开它的连接、删除审批记录；如果它仍在运行，重连后会以「待批准」重新出现。再次点击「确认移除」才会执行。')
+				this.setNotice('warn', removeConfirmText(node.name))
 			},
 			startEditTags(node) {
 				if (this.busy || this.tagsSaving) {

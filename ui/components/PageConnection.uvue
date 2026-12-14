@@ -10,11 +10,10 @@
 			</view>
 		</view>
 
-		<view v-if="error" class="result result-error">
-			<text class="result-title">读取失败</text>
-			<text class="result-msg">{{ error }}</text>
-		</view>
+		<ErrorCard v-if="error" :message="error" :on-retry="load" />
+		<LoadingCard v-if="!loaded && !error" />
 
+		<view v-if="loaded">
 		<view v-if="result.title" :class="['result', resultClass]">
 			<text class="result-title">{{ result.title }}</text>
 			<text class="result-msg">{{ result.message }}</text>
@@ -145,9 +144,7 @@
 				</view>
 			</view>
 
-			<view v-if="optionsError" class="result result-error options-result">
-				<text class="result-msg">{{ optionsError }}</text>
-			</view>
+			<ErrorCard v-if="optionsError" :message="optionsError" :on-retry="load" title="操作失败" />
 			<view v-if="optionsNotice" class="result result-ok options-result">
 				<text class="result-msg">{{ optionsNotice }}</text>
 			</view>
@@ -197,12 +194,15 @@
 		</view>
 
 		<text class="tiny dim">测试连接只做一次 WebSocket 握手，不会保存配置，也不会注册新节点。</text>
+		</view>
 	</view>
 </template>
 
 <script>
 	import { callHost, errorText, formatPairCode, isValidHub, isValidPairCode } from '../lib/host'
 	import { diffDraft, mergeDraft } from '../lib/drafts'
+	import LoadingCard from './LoadingCard.uvue'
+	import ErrorCard from './ErrorCard.uvue'
 	import {
 		MAX_TAG_LENGTH,
 		MAX_TAGS,
@@ -219,6 +219,10 @@
 	const DRAFT_FIELDS = ['hub', 'name', 'token', 'mode', 'pairCode']
 
 	export default {
+		components: {
+			LoadingCard,
+			ErrorCard
+		},
 		props: {
 			draft: {
 				type: Object,
@@ -252,6 +256,7 @@
 				namePlaceholder: '留空使用系统主机名',
 				hostname: '',
 				configPath: '',
+				loaded: false,
 				hasToken: false,
 				dedicated: false,
 				loading: true,
@@ -414,6 +419,7 @@
 					this.persistTagHistory()
 					this.loadConnected()
 					this.syncDraft()
+					this.loaded = true
 				} catch (e) {
 					this.error = errorText(e)
 				} finally {
