@@ -1,0 +1,228 @@
+<template>
+	<view class="page-body">
+		<view class="page-head">
+			<view class="page-head-text">
+				<text class="page-title">能力</text>
+				<text class="page-sub">本机执行器实际实现的能力</text>
+			</view>
+			<view class="btn btn-ghost" hover-class="btn-hover" @click="load">
+				<text class="btn-text">{{ loading ? '读取中…' : '刷新' }}</text>
+			</view>
+		</view>
+
+		<view v-if="error" class="result result-error">
+			<text class="result-title">读取失败</text>
+			<text class="result-msg">{{ error }}</text>
+		</view>
+
+		<view class="card summary">
+			<view class="summary-main">
+				<text class="summary-num">{{ caps.length }}</text>
+				<text class="summary-label">项能力已实现</text>
+			</view>
+			<view class="badge badge-ok">
+				<text class="badge-text">本机能力表</text>
+			</view>
+		</view>
+
+		<view v-if="loading && caps.length === 0" class="card empty">
+			<text class="empty-text">正在读取能力列表…</text>
+		</view>
+
+		<view v-else-if="caps.length === 0" class="card empty">
+			<text class="empty-text">后端没有返回任何能力</text>
+			<text class="empty-sub">executor.Caps() 为空，或当前构建裁剪了执行器。</text>
+		</view>
+
+		<view v-else class="card">
+			<text class="card-title">能力列表</text>
+			<view class="cap-row" v-for="(cap, idx) in caps" :key="cap.name">
+				<view class="cap-index">
+					<text class="cap-index-text">{{ idx + 1 }}</text>
+				</view>
+				<view class="cap-main">
+					<view class="cap-head">
+						<text class="cap-name mono">{{ cap.name }}</text>
+						<view :class="['badge', capStatusClass(cap)]">
+							<text class="badge-text">{{ capStatus(cap) }}</text>
+						</view>
+					</view>
+					<text class="cap-desc">{{ cap.description }}</text>
+					<text class="cap-platform">平台：{{ cap.platform || '通用' }}</text>
+				</view>
+			</view>
+		</view>
+
+		<view class="card">
+			<text class="card-title">状态口径</text>
+			<view class="legend-row">
+				<view class="badge badge-ok"><text class="badge-text">可用</text></view>
+				<text class="legend-text">已由 GetCapabilities 返回，executor.Caps() 已实现。</text>
+			</view>
+			<view class="legend-row">
+				<view class="badge badge-warn"><text class="badge-text">需桌面</text></view>
+				<text class="legend-text">本机已实现，但截屏/注入需要未锁屏的交互桌面。</text>
+			</view>
+			<view class="legend-row">
+				<view class="badge badge-idle"><text class="badge-text">未返回</text></view>
+				<text class="legend-text">本机未开启的能力不会出现在列表里，这是后端省略的结果。</text>
+			</view>
+			<text class="legend-note">Hub 端的「已禁用」策略当前没有绑定方法返回，页面不会伪造该状态。</text>
+		</view>
+	</view>
+</template>
+
+<script>
+	import { callHost, errorText } from '../lib/host'
+
+	export default {
+		data() {
+			return {
+				caps: [],
+				loading: true,
+				error: ''
+			}
+		},
+		mounted() {
+			this.load()
+		},
+		methods: {
+			async load() {
+				this.loading = true
+				this.error = ''
+				try {
+					const list = await callHost('GetCapabilities')
+					this.caps = Array.isArray(list) ? list : []
+				} catch (e) {
+					this.error = errorText(e)
+					this.caps = []
+				} finally {
+					this.loading = false
+				}
+			},
+			capStatus(cap) {
+				if (cap && (cap.name === 'screen.snapshot' || cap.name === 'computer.act')) {
+					return '可用 · 需桌面'
+				}
+				return '可用'
+			},
+			capStatusClass(cap) {
+				if (cap && (cap.name === 'screen.snapshot' || cap.name === 'computer.act')) {
+					return 'badge-warn'
+				}
+				return 'badge-ok'
+			}
+		}
+	}
+</script>
+
+<style>
+	.summary {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding-top: 14px;
+		padding-bottom: 14px;
+	}
+
+	.summary-main {
+		display: flex;
+		flex-direction: row;
+		align-items: baseline;
+	}
+
+	.summary-num {
+		font-size: 26px;
+		font-weight: 700;
+		color: #4ADE80;
+	}
+
+	.summary-label {
+		font-size: 12px;
+		color: #9A9AA2;
+		margin-left: 8px;
+	}
+
+	.cap-row {
+		display: flex;
+		flex-direction: row;
+		align-items: flex-start;
+		padding-top: 12px;
+		padding-bottom: 12px;
+		border-bottom: 1px solid #2D2D34;
+	}
+
+	.cap-index {
+		width: 24px;
+		height: 24px;
+		border-radius: 12px;
+		background-color: #2B2B32;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		margin-right: 10px;
+		margin-top: 1px;
+	}
+
+	.cap-index-text {
+		font-size: 11px;
+		color: #9A9AA2;
+	}
+
+	.cap-main {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+	}
+
+	.cap-head {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.cap-name {
+		flex: 1;
+		padding-right: 8px;
+		font-size: 13px;
+		color: #E8E8EC;
+		font-weight: 600;
+	}
+
+	.cap-desc {
+		font-size: 12px;
+		color: #B9B9C2;
+		line-height: 18px;
+		margin-top: 4px;
+	}
+
+	.cap-platform {
+		font-size: 11px;
+		color: #6B6B73;
+		margin-top: 3px;
+	}
+
+	.legend-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		margin-bottom: 8px;
+	}
+
+	.legend-text {
+		flex: 1;
+		font-size: 12px;
+		color: #B9B9C2;
+		margin-left: 8px;
+		line-height: 17px;
+	}
+
+	.legend-note {
+		font-size: 11px;
+		color: #6B6B73;
+		line-height: 17px;
+		margin-top: 4px;
+	}
+</style>

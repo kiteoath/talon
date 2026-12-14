@@ -1,0 +1,627 @@
+<template>
+	<view class="page-body">
+		<view class="page-head">
+			<view class="page-head-text">
+				<text class="page-title">关于</text>
+				<text class="page-sub">版本、日志与更新</text>
+			</view>
+			<view class="btn btn-ghost" hover-class="btn-hover" @click="reloadAll">
+				<text class="btn-text">{{ loadingVersion || loadingLogs ? '读取中…' : '刷新' }}</text>
+			</view>
+		</view>
+
+		<view v-if="error" class="result result-error">
+			<text class="result-title">操作失败</text>
+			<text class="result-msg">{{ error }}</text>
+		</view>
+
+		<view v-if="actionResult.title" :class="['result', actionResult.tone === 'ok' ? 'result-ok' : 'result-error']">
+			<text class="result-title">{{ actionResult.title }}</text>
+			<text class="result-msg">{{ actionResult.message }}</text>
+		</view>
+
+		<view class="card">
+			<view class="version-head">
+				<view class="version-brand">
+					<text class="version-name">Talon</text>
+					<text class="version-sub">节点设置</text>
+				</view>
+				<view class="badge badge-ok">
+					<text class="badge-text">v{{ val(version.current) }}</text>
+				</view>
+			</view>
+			<view class="kv">
+				<text class="label">版本</text>
+				<text class="value">{{ val(version.current) }}</text>
+			</view>
+			<view class="kv">
+				<text class="label">协议</text>
+				<text class="value">{{ version.protocol ? 'v' + version.protocol : '—' }}</text>
+			</view>
+			<view class="kv">
+				<text class="label">系统</text>
+				<text class="value">{{ osLabel }}</text>
+			</view>
+			<view class="kv">
+				<text class="label">程序路径</text>
+				<text class="value mono">{{ val(version.exePath) }}</text>
+			</view>
+			<view class="kv kv-last">
+				<text class="label">数据目录</text>
+				<text class="value mono">{{ val(version.dataDir) }}</text>
+			</view>
+		</view>
+
+		<view class="card">
+			<text class="card-title">快捷操作</text>
+			<view class="action-grid">
+				<view :class="['action', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="openLogFolder">
+					<text class="action-title">打开日志目录</text>
+					<text class="action-desc">在资源管理器中定位最新日志</text>
+				</view>
+				<view :class="['action', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="openDataFolder">
+					<text class="action-title">打开数据目录</text>
+					<text class="action-desc">config.toml 与日志所在目录</text>
+				</view>
+				<view :class="['action', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="checkUpdate">
+					<text class="action-title">{{ checking ? '检查中…' : '检查更新' }}</text>
+					<text class="action-desc">读取发布目录的版本清单</text>
+				</view>
+				<view :class="['action', 'action-danger', !canApply || busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="askUpdate">
+					<text class="action-title action-title-danger">执行更新</text>
+					<text class="action-desc">替换 talon.exe，需要二次确认</text>
+				</view>
+			</view>
+		</view>
+
+		<view class="card">
+			<view class="card-head-row">
+				<text class="card-title">更新</text>
+				<view class="btn btn-ghost" hover-class="btn-hover" @click="checkUpdate">
+					<text class="btn-text">{{ checking ? '检查中…' : '检查更新' }}</text>
+				</view>
+			</view>
+
+			<view v-if="!updateInfo" class="empty">
+				<text class="empty-text">尚未检查更新</text>
+				<text class="empty-sub">点击「检查更新」读取当前发布清单。</text>
+			</view>
+
+			<view v-else>
+				<view class="kv">
+					<text class="label">当前版本</text>
+					<text class="value">{{ val(updateInfo.current) }}</text>
+				</view>
+				<view class="kv">
+					<text class="label">最新版本</text>
+					<text class="value">{{ val(updateInfo.latest) }}</text>
+				</view>
+				<view class="kv">
+					<text class="label">是否有更新</text>
+					<view class="value-row">
+						<view :class="['badge', updateInfo.available ? 'badge-ok' : 'badge-idle']">
+							<text class="badge-text">{{ updateInfo.available ? '有可用更新' : '已是最新' }}</text>
+						</view>
+					</view>
+				</view>
+				<view class="kv">
+					<text class="label">发布时间</text>
+					<text class="value">{{ val(updateInfo.publishedAt) }}</text>
+				</view>
+				<view class="kv">
+					<text class="label">检查时间</text>
+					<text class="value">{{ val(updateInfo.checkedAt) }}</text>
+				</view>
+				<view class="kv">
+					<text class="label">来源</text>
+					<text class="value mono">{{ val(updateInfo.source) }}</text>
+				</view>
+				<view class="kv kv-last">
+					<text class="label">说明</text>
+					<text class="value">{{ val(updateInfo.message) }}</text>
+				</view>
+				<view v-if="updateInfo.notes" class="notes-box">
+					<text class="notes-title">发布说明</text>
+					<text class="notes-text">{{ updateInfo.notes }}</text>
+				</view>
+			</view>
+
+			<view v-if="applying" class="result result-warn mt-10">
+				<text class="result-title">正在执行更新…</text>
+				<text class="result-msg">正在下载并替换 talon.exe，请勿关闭窗口。</text>
+			</view>
+
+			<view v-if="updateResult" :class="['result', updateResult.ok ? 'result-ok' : 'result-error', 'mt-10']">
+				<text class="result-title">{{ updateResult.ok ? '更新完成' : '更新失败' }}</text>
+				<text class="result-msg">{{ updateResult.message }}</text>
+				<text class="result-detail">版本：{{ val(updateResult.previous) }} → {{ val(updateResult.updated) }} · 节点重启：{{ updateResult.nodeRestarted ? '是' : '否' }}</text>
+			</view>
+
+			<view class="btn-row">
+				<view :class="['btn', 'btn-danger', !canApply || busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="askUpdate">
+					<text class="btn-text btn-text-danger">{{ applying ? '更新中…' : '执行更新' }}</text>
+				</view>
+			</view>
+		</view>
+
+		<view class="card">
+			<view class="card-head-row">
+				<view class="card-head-text">
+					<text class="card-title">日志</text>
+					<text class="card-sub">{{ logSummary }}</text>
+				</view>
+				<view class="btn btn-ghost" hover-class="btn-hover" @click="loadLogs">
+					<text class="btn-text">{{ loadingLogs ? '读取中…' : '刷新' }}</text>
+				</view>
+			</view>
+
+			<view v-if="logs.file" class="kv">
+				<text class="label">文件</text>
+				<text class="value mono">{{ logs.file }}</text>
+			</view>
+			<view v-if="logs.path" class="kv">
+				<text class="label">路径</text>
+				<text class="value mono">{{ logs.path }}</text>
+			</view>
+			<view v-if="logs.file" class="kv">
+				<text class="label">大小</text>
+				<text class="value">{{ formatBytes(logs.size) }}</text>
+			</view>
+			<view v-if="logs.truncated" class="result result-warn mt-10">
+				<text class="result-msg">日志较长，后端只返回了最后 200 行；下方再截取最后 80 行显示。</text>
+			</view>
+			<view v-if="logs.message" class="result result-warn mt-10">
+				<text class="result-msg">{{ logs.message }}</text>
+			</view>
+
+			<scroll-view class="log-box" :scroll-y="true">
+				<view class="log-inner">
+					<view v-if="logLines.length === 0" class="log-empty">
+						<text class="log-empty-text">没有可显示的日志行</text>
+					</view>
+					<view v-for="(line, idx) in logLines" :key="idx" class="log-line">
+						<text class="log-text">{{ line }}</text>
+					</view>
+				</view>
+			</scroll-view>
+			<text class="tiny dim mt-6">显示最后 {{ logLines.length }} 行 / 后端返回 {{ logCount }} 行。</text>
+		</view>
+
+		<view v-if="showConfirm" class="modal-mask">
+			<view class="modal-card">
+				<text class="modal-title">确认执行更新？</text>
+				<text class="modal-text">{{ confirmText }}</text>
+				<view class="modal-warn">
+					<text class="modal-warn-text">更新会下载新版本并替换 talon.exe，可能重启节点进程。此操作不可撤销。</text>
+				</view>
+				<view class="modal-actions">
+					<view class="btn" hover-class="btn-hover" @click="cancelUpdate">
+						<text class="btn-text">取消</text>
+					</view>
+					<view class="btn btn-danger" hover-class="btn-hover" @click="confirmUpdate">
+						<text class="btn-text btn-text-danger">确认更新</text>
+					</view>
+				</view>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script>
+	import { callHost, errorText, formatBytes, textOr } from '../lib/host'
+
+	export default {
+		data() {
+			return {
+				version: {},
+				logs: {
+					lines: []
+				},
+				loadingVersion: true,
+				loadingLogs: true,
+				checking: false,
+				applying: false,
+				busy: false,
+				updateInfo: null,
+				updateResult: null,
+				actionResult: {
+					tone: '',
+					title: '',
+					message: ''
+				},
+				showConfirm: false,
+				error: ''
+			}
+		},
+		computed: {
+			osLabel() {
+				const os = this.version.os || '—'
+				const arch = this.version.arch || '—'
+				return os + ' / ' + arch
+			},
+			canApply() {
+				return !!(this.updateInfo && this.updateInfo.available) && !this.checking && !this.applying
+			},
+			logCount() {
+				return this.logs && Array.isArray(this.logs.lines) ? this.logs.lines.length : 0
+			},
+			logLines() {
+				const all = this.logs && Array.isArray(this.logs.lines) ? this.logs.lines : []
+				return all.length > 80 ? all.slice(all.length - 80) : all
+			},
+			logSummary() {
+				if (!this.logs || !this.logs.file) {
+					return '还没有读取到日志文件'
+				}
+				return this.logs.file + ' · ' + formatBytes(this.logs.size || 0)
+			},
+			confirmText() {
+				const latest = this.updateInfo && this.updateInfo.latest ? this.updateInfo.latest : '新版本'
+				return '准备更新到 ' + latest + '。确认后会立即下载并替换当前 talon.exe。'
+			}
+		},
+		mounted() {
+			this.reloadAll()
+		},
+		methods: {
+			formatBytes(n) {
+				return formatBytes(n)
+			},
+			val(value) {
+				return textOr(value, '—')
+			},
+			reloadAll() {
+				this.loadVersion()
+				this.loadLogs()
+			},
+			async loadVersion() {
+				this.loadingVersion = true
+				try {
+					const v = await callHost('GetVersion')
+					this.version = v || {}
+				} catch (e) {
+					this.error = errorText(e)
+				} finally {
+					this.loadingVersion = false
+				}
+			},
+			async loadLogs() {
+				this.loadingLogs = true
+				try {
+					const l = await callHost('GetLogs')
+					const data = l || {}
+					if (!Array.isArray(data.lines)) {
+						data.lines = []
+					}
+					this.logs = data
+				} catch (e) {
+					this.error = errorText(e)
+				} finally {
+					this.loadingLogs = false
+				}
+			},
+			clearAction() {
+				this.actionResult = {
+					tone: '',
+					title: '',
+					message: ''
+				}
+			},
+			setAction(ok, title, message) {
+				this.actionResult = {
+					tone: ok ? 'ok' : 'error',
+					title: title,
+					message: message || ''
+				}
+			},
+			async openLogFolder() {
+				if (this.busy) {
+					return
+				}
+				this.busy = true
+				this.error = ''
+				this.clearAction()
+				try {
+					const r = await callHost('OpenLogFolder')
+					this.setAction(!!(r && r.ok), r && r.ok ? '已打开日志位置' : '打开日志位置失败', (r && r.message) || '')
+				} catch (e) {
+					this.setAction(false, '打开日志位置失败', errorText(e))
+				} finally {
+					this.busy = false
+				}
+			},
+			async openDataFolder() {
+				if (this.busy) {
+					return
+				}
+				this.busy = true
+				this.error = ''
+				this.clearAction()
+				try {
+					const r = await callHost('OpenDataFolder')
+					this.setAction(!!(r && r.ok), r && r.ok ? '已打开数据目录' : '打开数据目录失败', (r && r.message) || '')
+				} catch (e) {
+					this.setAction(false, '打开数据目录失败', errorText(e))
+				} finally {
+					this.busy = false
+				}
+			},
+			async checkUpdate() {
+				if (this.checking || this.busy) {
+					return
+				}
+				this.checking = true
+				this.clearAction()
+				this.error = ''
+				try {
+					const info = await callHost('CheckUpdate')
+					this.updateInfo = info || {}
+					this.updateResult = null
+				} catch (e) {
+					this.setAction(false, '检查更新失败', errorText(e))
+				} finally {
+					this.checking = false
+				}
+			},
+			askUpdate() {
+				if (!this.canApply || this.busy || this.applying) {
+					if (!this.updateInfo || !this.updateInfo.available) {
+						this.setAction(false, '没有可用更新', '请先检查更新，确认有新版本后再执行。')
+					} else if (this.checking) {
+						this.setAction(false, '正在检查更新', '请等检查结束后再执行更新。')
+					}
+					return
+				}
+				this.showConfirm = true
+			},
+			cancelUpdate() {
+				this.showConfirm = false
+			},
+			async confirmUpdate() {
+				if (this.applying) {
+					return
+				}
+				this.showConfirm = false
+				this.applying = true
+				this.clearAction()
+				this.error = ''
+				try {
+					const r = await callHost('ApplyUpdate', true)
+					this.updateResult = r || {}
+					if (!r || !r.ok) {
+						this.error = (r && r.message) || '后端没有返回更新结果。'
+					} else {
+						if (this.updateInfo) {
+							this.updateInfo.available = false
+							this.updateInfo.current = r.updated || this.updateInfo.current
+							this.updateInfo.message = r.message || '更新完成。'
+						}
+						await this.loadVersion()
+					}
+				} catch (e) {
+					this.updateResult = {
+						ok: false,
+						message: errorText(e),
+						previous: '',
+						updated: '',
+						nodeRestarted: false
+					}
+					this.error = errorText(e)
+				} finally {
+					this.applying = false
+				}
+			}
+		}
+	}
+</script>
+
+<style>
+	.version-head {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		margin-bottom: 10px;
+	}
+
+	.version-brand {
+		display: flex;
+		flex-direction: row;
+		align-items: baseline;
+	}
+
+	.version-name {
+		font-size: 20px;
+		font-weight: 700;
+		color: #4ADE80;
+	}
+
+	.version-sub {
+		font-size: 12px;
+		color: #9A9AA2;
+		margin-left: 8px;
+	}
+
+	.card-head-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		margin-bottom: 6px;
+	}
+
+	.card-head-text {
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+	}
+
+	.action-grid {
+		display: flex;
+		flex-direction: row;
+		flex-wrap: wrap;
+	}
+
+	.action {
+		width: 48%;
+		display: flex;
+		flex-direction: column;
+		padding: 12px;
+		margin-bottom: 8px;
+		margin-right: 2%;
+		border-radius: 9px;
+		background-color: #1F1F24;
+		border: 1px solid #34343C;
+	}
+
+	.action-danger {
+		background-color: #2A171A;
+		border-color: #7F1D1D;
+	}
+
+	.action-title {
+		font-size: 13px;
+		font-weight: 600;
+		color: #E8E8EC;
+	}
+
+	.action-title-danger {
+		color: #FCA5A5;
+	}
+
+	.action-desc {
+		font-size: 11px;
+		color: #9A9AA2;
+		line-height: 16px;
+		margin-top: 3px;
+	}
+
+	.value-row {
+		flex: 1;
+		display: flex;
+		flex-direction: row;
+		justify-content: flex-end;
+	}
+
+	.notes-box {
+		margin-top: 10px;
+		padding: 10px;
+		border-radius: 8px;
+		background-color: #1C1C21;
+		border: 1px solid #303038;
+	}
+
+	.notes-title {
+		font-size: 11px;
+		color: #9A9AA2;
+		margin-bottom: 4px;
+	}
+
+	.notes-text {
+		font-size: 12px;
+		color: #C9C9D1;
+		line-height: 18px;
+		white-space: pre-wrap;
+	}
+
+	.log-box {
+		height: 220px;
+		margin-top: 10px;
+		background-color: #141418;
+		border: 1px solid #2D2D34;
+		border-radius: 8px;
+	}
+
+	.log-inner {
+		padding: 10px;
+	}
+
+	.log-line {
+		display: flex;
+		flex-direction: row;
+	}
+
+	.log-text {
+		font-family: Consolas, 'Courier New', monospace;
+		font-size: 11px;
+		color: #B9B9C2;
+		line-height: 16px;
+		white-space: pre-wrap;
+		word-break: break-all;
+	}
+
+	.log-empty {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding-top: 30px;
+		padding-bottom: 30px;
+	}
+
+	.log-empty-text {
+		font-size: 12px;
+		color: #6B6B73;
+	}
+
+	.modal-mask {
+		position: fixed;
+		left: 0;
+		top: 0;
+		right: 0;
+		bottom: 0;
+		background-color: rgba(0, 0, 0, 0.68);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		z-index: 999;
+	}
+
+	.modal-card {
+		width: 400px;
+		max-width: 90%;
+		display: flex;
+		flex-direction: column;
+		padding: 20px;
+		border-radius: 14px;
+		background-color: #242428;
+		border: 1px solid #3A3A42;
+	}
+
+	.modal-title {
+		font-size: 18px;
+		font-weight: 700;
+		color: #E8E8EC;
+	}
+
+	.modal-text {
+		font-size: 13px;
+		color: #C9C9D1;
+		line-height: 20px;
+		margin-top: 8px;
+	}
+
+	.modal-warn {
+		margin-top: 12px;
+		padding: 10px;
+		border-radius: 8px;
+		background-color: #2A171A;
+		border: 1px solid #7F1D1D;
+	}
+
+	.modal-warn-text {
+		font-size: 12px;
+		color: #FCA5A5;
+		line-height: 18px;
+	}
+
+	.modal-actions {
+		display: flex;
+		flex-direction: row;
+		justify-content: flex-end;
+		margin-top: 18px;
+	}
+
+	.modal-actions .btn {
+		margin-left: 10px;
+	}
+</style>

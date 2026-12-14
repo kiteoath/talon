@@ -1,0 +1,35 @@
+Wails/WebView2 failure observed in this agent session (excerpt from a
+`-windowsconsole` build of talon-ui; the production build shows an "Error"
+message box and exits):
+
+  [WebView2] Environment created successfully
+  [WebView2 Error] error creating controller with 8000ffff: Catastrophic failure
+
+  Stack trace:
+  1: github.com/wailsapp/go-webview2/pkg/edge.(*Chromium).errorCallback
+  2: github.com/wailsapp/go-webview2/pkg/edge.(*Chromium).CreateCoreWebView2ControllerCompleted
+  3: github.com/wailsapp/go-webview2/pkg/edge._ICoreWebView2CreateCoreWebView2ControllerCompletedHandlerInvoke
+  ...
+  15: github.com/wailsapp/wails/v2/internal/frontend/desktop/windows.(*Frontend).setupChromium
+  16: github.com/wailsapp/wails/v2/internal/frontend/desktop/windows.(*Frontend).Run
+  ...
+  20: main.main
+
+  [1204/165929.709:ERROR:ui\gfx\win\window_impl.cc:172] Failed to unregister
+  class Chrome_WidgetWin_0. Error = 1412
+
+A minimal `wails init -n wtest -t vanilla` app, built with the same toolchain,
+fails identically. This isolates the failure to the WebView2 runtime in this
+sandbox, not to Talon's Go code or frontend.
+
+The agent process runs at Low integrity:
+
+  Mandatory Label\Low Mandatory Level  Label  S-1-16-4096
+
+Chromium's mojo IPC (used by WebView2) cannot create its named pipe in this
+sandbox. A headless Microsoft Edge run shows the same boundary:
+
+  FATAL:mojo\public\cpp\platform\platform_channel.cc:187
+  Check failed: . : 拒绝访问。 (0x5)
+
+See BLOCKED.md for the full analysis and Microsoft references.

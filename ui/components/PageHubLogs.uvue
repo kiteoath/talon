@@ -1,0 +1,510 @@
+<template>
+	<view class="page-body">
+		<view class="page-head">
+			<view class="page-head-text">
+				<text class="page-title">日志</text>
+				<text class="page-sub">{{ activeTab === 'audit' ? 'Hub 管理 API 的审计记录（按时间倒序）' : '本机 Hub 的最新日志' }}</text>
+			</view>
+			<view class="head-actions">
+				<view v-if="activeTab === 'service'" class="btn btn-ghost" hover-class="btn-hover" @click="openFolder">
+					<text class="btn-text">打开所在文件夹</text>
+				</view>
+				<view :class="['btn', 'btn-ghost', activeTab === 'audit' ? 'btn-gap' : '', currentLoading ? 'btn-disabled' : '']" hover-class="btn-hover" @click="refreshCurrent">
+					<text class="btn-text">{{ currentLoading ? '读取中…' : '刷新' }}</text>
+				</view>
+			</view>
+		</view>
+
+		<view class="tab-row">
+			<view :class="['tab', activeTab === 'service' ? 'tab-active' : '']" hover-class="btn-hover" @click="switchTab('service')">
+				<text :class="['tab-text', activeTab === 'service' ? 'tab-text-active' : '']">服务日志</text>
+			</view>
+			<view :class="['tab', activeTab === 'audit' ? 'tab-active' : '']" hover-class="btn-hover" @click="switchTab('audit')">
+				<text :class="['tab-text', activeTab === 'audit' ? 'tab-text-active' : '']">审计日志</text>
+			</view>
+		</view>
+
+		<view v-if="activeTab === 'service'">
+			<view v-if="error" class="result result-error">
+				<text class="result-title">读取失败</text>
+				<text class="result-msg">{{ error }}</text>
+			</view>
+
+			<view v-if="folderResult.title" :class="['result', folderResult.ok ? 'result-ok' : 'result-error']">
+				<text class="result-title">{{ folderResult.title }}</text>
+				<text class="result-msg">{{ folderResult.message }}</text>
+			</view>
+
+			<view class="card">
+				<view class="card-head-row">
+					<view class="card-head-text">
+						<text class="card-title">{{ fileTitle }}</text>
+						<text class="card-sub">{{ pathText }}</text>
+					</view>
+					<view class="badge badge-idle">
+						<text class="badge-text">{{ lines.length }} 行</text>
+					</view>
+				</view>
+
+				<view class="kv kv-last">
+					<text class="label">文件大小</text>
+					<text class="value">{{ formatBytes(logs.size || 0) }}</text>
+				</view>
+
+				<view v-if="logs.truncated && lines.length > 0" class="result result-warn mt-10">
+					<text class="result-msg">日志较长，只返回了最后 200 行。</text>
+				</view>
+				<view v-if="logs.message && lines.length > 0" class="result result-warn mt-10">
+					<text class="result-msg">{{ logs.message }}</text>
+				</view>
+
+				<view v-if="lines.length === 0" class="empty">
+					<text class="empty-text">还没有日志</text>
+					<text class="empty-sub">{{ emptyText }}</text>
+				</view>
+
+				<scroll-view v-else class="log-box" :scroll-y="true">
+					<view class="log-inner">
+						<view v-for="(line, idx) in lines" :key="idx" class="log-line">
+							<text class="log-text">{{ line }}</text>
+						</view>
+					</view>
+				</scroll-view>
+
+				<text v-if="lines.length > 0" class="tiny dim mt-6">显示最后 {{ lines.length }} 行。</text>
+			</view>
+		</view>
+
+		<view v-else>
+			<view class="card">
+				<view class="card-head-row">
+					<view class="card-head-text">
+						<text class="card-title">审计日志</text>
+						<text class="card-sub">筛选留空表示不过滤；结果由 Hub 按时间倒序返回。</text>
+					</view>
+					<view class="badge badge-idle">
+						<text class="badge-text">{{ auditEntries.length }} 条</text>
+					</view>
+				</view>
+
+				<view class="audit-filters">
+					<view class="audit-filter-field">
+						<text class="field-label">主机</text>
+						<input class="input" :value="auditHost" placeholder="例如 local 或 n_138" placeholder-style="color:#6B6B73" @input="onAuditHostInput" />
+					</view>
+					<view class="audit-filter-field">
+						<text class="field-label">动作</text>
+						<input class="input" :value="auditAction" placeholder="例如 shell.exec" placeholder-style="color:#6B6B73" @input="onAuditActionInput" />
+					</view>
+					<view :class="['btn', 'btn-primary', 'audit-refresh', auditLoading ? 'btn-disabled' : '']" hover-class="btn-hover" @click="loadAudit">
+						<text class="btn-text btn-text-dark">{{ auditLoading ? '查询中…' : '刷新' }}</text>
+					</view>
+				</view>
+
+				<view v-if="auditError" class="result result-error mt-10">
+					<text class="result-title">读取失败</text>
+					<text class="result-msg">{{ auditError }}</text>
+				</view>
+
+				<view v-else-if="!audit.running" class="empty">
+					<text class="empty-text">Hub 审计日志不可用</text>
+					<text class="empty-sub">{{ val(audit.message) }}</text>
+				</view>
+
+				<view v-else-if="auditEntries.length === 0" class="empty">
+					<text class="empty-text">还没有审计记录</text>
+					<text class="empty-sub">{{ auditEmptyHint }}</text>
+				</view>
+
+				<view v-else class="audit-list">
+					<view class="audit-head">
+						<text class="audit-head-text c-time">时间</text>
+						<text class="audit-head-text c-session">会话</text>
+						<text class="audit-head-text c-host">主机</text>
+						<text class="audit-head-text c-action">动作</text>
+						<text class="audit-head-text c-duration audit-num">耗时(ms)</text>
+						<text class="audit-head-text c-exit audit-num">退出码</text>
+					</view>
+					<view v-for="(entry, idx) in auditEntries" :key="idx" class="audit-row">
+						<text class="audit-cell c-time">{{ val(entry.timeLabel) }}</text>
+						<text class="audit-cell c-session">{{ val(entry.session) }}</text>
+						<text class="audit-cell c-host">{{ val(entry.host) }}</text>
+						<text class="audit-cell c-action mono">{{ val(entry.action) }}</text>
+						<text class="audit-cell c-duration audit-num">{{ num(entry.durationMs) }}</text>
+						<text :class="['audit-cell', 'c-exit', 'audit-num', entry.exitCode !== 0 ? 'audit-exit-warn' : '']">{{ num(entry.exitCode) }}</text>
+					</view>
+				</view>
+
+				<text v-if="audit.running && auditEntries.length > 0" class="tiny dim mt-6">显示最近 {{ auditEntries.length }} 条（最多请求 100 条）。</text>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script>
+	import { callHost, errorText, formatBytes, textOr } from '../lib/host'
+
+	export default {
+		data() {
+			return {
+				logs: {
+					lines: []
+				},
+				loading: true,
+				error: '',
+				folderResult: {
+					ok: false,
+					title: '',
+					message: ''
+				},
+				activeTab: 'service',
+				audit: {
+					running: false,
+					entries: [],
+					message: '',
+					limit: 100,
+					host: '',
+					action: ''
+				},
+				auditHost: '',
+				auditAction: '',
+				auditLoading: false,
+				auditLoaded: false,
+				auditError: ''
+			}
+		},
+		computed: {
+			lines() {
+				return this.logs && Array.isArray(this.logs.lines) ? this.logs.lines : []
+			},
+			fileTitle() {
+				return this.logs && this.logs.file ? this.logs.file : '日志'
+			},
+			pathText() {
+				if (this.logs && this.logs.path) {
+					return this.logs.path
+				}
+				if (this.logs && this.logs.dir) {
+					return this.logs.dir
+				}
+				return '还没有定位到日志文件'
+			},
+			emptyText() {
+				if (this.logs && this.logs.message) {
+					return this.logs.message
+				}
+				return '启动 Hub 后，这里会显示最新日志。'
+			},
+			currentLoading() {
+				return this.activeTab === 'audit' ? this.auditLoading : this.loading
+			},
+			auditEntries() {
+				return this.audit && Array.isArray(this.audit.entries) ? this.audit.entries : []
+			},
+			auditEmptyHint() {
+				if (this.auditHost || this.auditAction) {
+					return '当前筛选条件下没有匹配记录，清空筛选再试。'
+				}
+				return 'Hub 还没有记录到管理 API 调用。'
+			}
+		},
+		mounted() {
+			this.load()
+		},
+		methods: {
+			formatBytes(n) {
+				return formatBytes(n)
+			},
+			val(value) {
+				return textOr(value, '—')
+			},
+			num(value) {
+				if (value === null || value === undefined || value === '') {
+					return '0'
+				}
+				return String(value)
+			},
+			switchTab(tab) {
+				if (tab !== 'service' && tab !== 'audit') {
+					return
+				}
+				if (this.activeTab === tab) {
+					return
+				}
+				this.activeTab = tab
+				if (tab === 'audit' && !this.auditLoaded) {
+					this.loadAudit()
+				}
+			},
+			refreshCurrent() {
+				if (this.activeTab === 'audit') {
+					this.loadAudit()
+					return
+				}
+				this.load()
+			},
+			onAuditHostInput(e) {
+				this.auditHost = e && e.detail ? e.detail.value : ''
+			},
+			onAuditActionInput(e) {
+				this.auditAction = e && e.detail ? e.detail.value : ''
+			},
+			async loadAudit() {
+				if (this.auditLoading) {
+					return
+				}
+				this.auditLoading = true
+				this.auditError = ''
+				try {
+					const host = String(this.auditHost || '').trim()
+					const action = String(this.auditAction || '').trim()
+					// 100 is the page size; the hub caps its own /audit at 1000.
+					const r = await callHost('GetAudit', 100, host, action)
+					const data = r || {}
+					if (!Array.isArray(data.entries)) {
+						data.entries = []
+					}
+					if (!data.limit) {
+						data.limit = 100
+					}
+					this.audit = data
+					this.auditLoaded = true
+				} catch (e) {
+					this.auditError = errorText(e)
+					this.audit = {
+						running: false,
+						entries: [],
+						message: '',
+						limit: 100,
+						host: '',
+						action: ''
+					}
+				} finally {
+					this.auditLoading = false
+				}
+			},
+			async load() {
+				this.loading = true
+				this.error = ''
+				try {
+					const r = await callHost('GetLogs')
+					const data = r || {}
+					if (!Array.isArray(data.lines)) {
+						data.lines = []
+					}
+					this.logs = data
+				} catch (e) {
+					this.error = errorText(e)
+					this.logs = {
+						lines: []
+					}
+				} finally {
+					this.loading = false
+				}
+			},
+			async openFolder() {
+				this.error = ''
+				this.folderResult = {
+					ok: false,
+					title: '',
+					message: ''
+				}
+				try {
+					const r = await callHost('OpenLogFolder')
+					this.folderResult = {
+						ok: !!(r && r.ok),
+						title: r && r.ok ? '已打开日志位置' : '打开日志位置失败',
+						message: (r && r.message) || ''
+					}
+				} catch (e) {
+					this.folderResult = {
+						ok: false,
+						title: '打开日志位置失败',
+						message: errorText(e)
+					}
+				}
+			}
+		}
+	}
+</script>
+
+<style>
+	.head-actions {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.card-head-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		margin-bottom: 6px;
+	}
+
+	.card-head-text {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		padding-right: 10px;
+	}
+
+	.tab-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		margin-bottom: 12px;
+		border-bottom: 1px solid #2B2B31;
+	}
+
+	.tab {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		height: 34px;
+		padding-left: 16px;
+		padding-right: 16px;
+		margin-right: 6px;
+		border-bottom: 2px solid transparent;
+	}
+
+	.tab-active {
+		border-bottom-color: #4ADE80;
+	}
+
+	.tab-text {
+		font-size: 13px;
+		color: #9A9AA2;
+	}
+
+	.tab-text-active {
+		color: #E8E8EC;
+		font-weight: 600;
+	}
+
+	.audit-filters {
+		display: flex;
+		flex-direction: row;
+		align-items: flex-end;
+		flex-wrap: wrap;
+		margin-top: 8px;
+		margin-bottom: 12px;
+	}
+
+	.audit-filter-field {
+		flex: 1;
+		min-width: 150px;
+		display: flex;
+		flex-direction: column;
+		margin-right: 10px;
+		margin-bottom: 8px;
+	}
+
+	.audit-refresh {
+		margin-bottom: 8px;
+	}
+
+	.audit-list {
+		display: flex;
+		flex-direction: column;
+	}
+
+	.audit-head {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		padding-top: 6px;
+		padding-bottom: 8px;
+		border-bottom: 1px solid #34343C;
+	}
+
+	.audit-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		padding-top: 9px;
+		padding-bottom: 9px;
+		border-bottom: 1px solid #2D2D34;
+	}
+
+	.audit-head-text {
+		font-size: 11px;
+		color: #9A9AA2;
+		padding-right: 8px;
+	}
+
+	.audit-cell {
+		font-size: 12px;
+		color: #B9B9C2;
+		line-height: 17px;
+		padding-right: 8px;
+		word-break: break-all;
+	}
+
+	.c-time {
+		width: 132px;
+		flex-shrink: 0;
+	}
+
+	.c-session {
+		width: 84px;
+		flex-shrink: 0;
+	}
+
+	.c-host {
+		width: 72px;
+		flex-shrink: 0;
+	}
+
+	.c-action {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.c-duration {
+		width: 66px;
+		flex-shrink: 0;
+	}
+
+	.c-exit {
+		width: 52px;
+		flex-shrink: 0;
+	}
+
+	.audit-num {
+		text-align: right;
+	}
+
+	.audit-exit-warn {
+		color: #FBBF24;
+		font-weight: 600;
+	}
+
+	.log-box {
+		height: 360px;
+		margin-top: 10px;
+		background-color: #141418;
+		border: 1px solid #2D2D34;
+		border-radius: 8px;
+	}
+
+	.log-inner {
+		padding: 10px;
+	}
+
+	.log-line {
+		display: flex;
+		flex-direction: row;
+	}
+
+	.log-text {
+		font-family: Consolas, 'Courier New', monospace;
+		font-size: 11px;
+		color: #B9B9C2;
+		line-height: 16px;
+		white-space: pre-wrap;
+		word-break: break-all;
+	}
+</style>

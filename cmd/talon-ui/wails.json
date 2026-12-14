@@ -1,0 +1,9 @@
+{
+  "name": "talon-ui",
+  "outputfilename": "talon-ui",
+  "frontend:install": "",
+  "frontend:build": "",
+  "frontend:dir": "frontend",
+  "author": { "name": "Talon" },
+  "info": { "productName": "Talon", "productVersion": "0.5.0" }
+}

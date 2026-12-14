@@ -1,0 +1,399 @@
+<template>
+	<view class="page-body">
+		<view class="page-head">
+			<view class="page-head-text">
+				<text class="page-title">更新</text>
+				<text class="page-sub">Hub 版本与程序更新</text>
+			</view>
+			<view :class="['btn', 'btn-ghost', loadingVersion ? 'btn-disabled' : '']" hover-class="btn-hover" @click="loadVersion">
+				<text class="btn-text">{{ loadingVersion ? '读取中…' : '刷新' }}</text>
+			</view>
+		</view>
+
+		<view v-if="error" class="result result-error">
+			<text class="result-title">操作失败</text>
+			<text class="result-msg">{{ error }}</text>
+		</view>
+
+		<view v-if="actionResult.title" :class="['result', actionResult.tone === 'ok' ? 'result-ok' : 'result-error']">
+			<text class="result-title">{{ actionResult.title }}</text>
+			<text class="result-msg">{{ actionResult.message }}</text>
+		</view>
+
+		<view class="card">
+			<view class="version-head">
+				<view class="version-brand">
+					<text class="version-name">Talon</text>
+					<text class="version-sub">Hub 管理</text>
+				</view>
+				<view class="badge badge-ok">
+					<text class="badge-text">v{{ val(version.current) }}</text>
+				</view>
+			</view>
+			<view class="kv">
+				<text class="label">版本</text>
+				<text class="value">{{ val(version.current) }}</text>
+			</view>
+			<view class="kv">
+				<text class="label">协议</text>
+				<text class="value">{{ version.protocol ? 'v' + version.protocol : '—' }}</text>
+			</view>
+			<view class="kv">
+				<text class="label">系统</text>
+				<text class="value">{{ osLabel }}</text>
+			</view>
+			<view class="kv">
+				<text class="label">程序路径</text>
+				<text class="value mono">{{ val(version.exePath) }}</text>
+			</view>
+			<view class="kv kv-last">
+				<text class="label">数据目录</text>
+				<text class="value mono">{{ val(version.dataDir) }}</text>
+			</view>
+		</view>
+
+		<view class="card">
+			<view class="card-head-row">
+				<text class="card-title">更新</text>
+				<view :class="['btn', 'btn-ghost', checking ? 'btn-disabled' : '']" hover-class="btn-hover" @click="checkUpdate">
+					<text class="btn-text">{{ checking ? '检查中…' : '检查更新' }}</text>
+				</view>
+			</view>
+
+			<view v-if="!updateInfo" class="empty">
+				<text class="empty-text">尚未检查更新</text>
+				<text class="empty-sub">点击「检查更新」读取当前发布清单。</text>
+			</view>
+
+			<view v-else>
+				<view class="kv">
+					<text class="label">当前版本</text>
+					<text class="value">{{ val(updateInfo.current) }}</text>
+				</view>
+				<view class="kv">
+					<text class="label">最新版本</text>
+					<text class="value">{{ val(updateInfo.latest) }}</text>
+				</view>
+				<view class="kv">
+					<text class="label">是否有更新</text>
+					<view class="value-row">
+						<view :class="['badge', updateInfo.available ? 'badge-ok' : 'badge-idle']">
+							<text class="badge-text">{{ updateInfo.available ? '有可用更新' : '已是最新' }}</text>
+						</view>
+					</view>
+				</view>
+				<view class="kv">
+					<text class="label">发布时间</text>
+					<text class="value">{{ val(updateInfo.publishedAt) }}</text>
+				</view>
+				<view class="kv">
+					<text class="label">检查时间</text>
+					<text class="value">{{ val(updateInfo.checkedAt) }}</text>
+				</view>
+				<view class="kv">
+					<text class="label">来源</text>
+					<text class="value mono">{{ val(updateInfo.source) }}</text>
+				</view>
+				<view class="kv kv-last">
+					<text class="label">说明</text>
+					<text class="value">{{ val(updateInfo.message) }}</text>
+				</view>
+				<view v-if="updateInfo.notes" class="notes-box">
+					<text class="notes-title">发布说明</text>
+					<text class="notes-text">{{ updateInfo.notes }}</text>
+				</view>
+			</view>
+
+			<view v-if="applying" class="result result-warn mt-10">
+				<text class="result-title">正在执行更新…</text>
+				<text class="result-msg">正在下载并替换 talon.exe，请勿关闭窗口。</text>
+			</view>
+
+			<view v-if="updateResult" :class="['result', updateResult.ok ? 'result-ok' : 'result-error', 'mt-10']">
+				<text class="result-title">{{ updateResult.ok ? '更新完成' : '更新失败' }}</text>
+				<text class="result-msg">{{ val(updateResult.message) }}</text>
+				<text class="result-detail">版本：{{ val(updateResult.previous) }} → {{ val(updateResult.updated) }} · 节点重启：{{ updateResult.nodeRestarted ? '是' : '否' }}</text>
+			</view>
+
+			<view class="btn-row">
+				<view :class="['btn', 'btn-danger', !canApply || applying ? 'btn-disabled' : '']" hover-class="btn-hover" @click="askUpdate">
+					<text class="btn-text btn-text-danger">{{ applying ? '更新中…' : '执行更新' }}</text>
+				</view>
+			</view>
+		</view>
+
+		<view v-if="showConfirm" class="modal-mask">
+			<view class="modal-card">
+				<text class="modal-title">确认执行更新？</text>
+				<text class="modal-text">{{ confirmText }}</text>
+				<view class="modal-warn">
+					<text class="modal-warn-text">更新会下载新版本并替换 talon.exe，可能重启节点进程。此操作不可撤销。</text>
+				</view>
+				<view class="modal-actions">
+					<view class="btn" hover-class="btn-hover" @click="cancelUpdate">
+						<text class="btn-text">取消</text>
+					</view>
+					<view class="btn btn-danger" hover-class="btn-hover" @click="confirmUpdate">
+						<text class="btn-text btn-text-danger">确认更新</text>
+					</view>
+				</view>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script>
+	import { callHost, errorText, textOr } from '../lib/host'
+
+	export default {
+		data() {
+			return {
+				version: {},
+				loadingVersion: true,
+				checking: false,
+				applying: false,
+				updateInfo: null,
+				updateResult: null,
+				actionResult: {
+					tone: '',
+					title: '',
+					message: ''
+				},
+				showConfirm: false,
+				error: ''
+			}
+		},
+		computed: {
+			osLabel() {
+				const os = this.version.os || '—'
+				const arch = this.version.arch || '—'
+				return os + ' / ' + arch
+			},
+			canApply() {
+				return !!(this.updateInfo && this.updateInfo.available) && !this.checking && !this.applying
+			},
+			confirmText() {
+				const latest = this.updateInfo && this.updateInfo.latest ? this.updateInfo.latest : '新版本'
+				return '准备更新到 ' + latest + '。确认后会立即下载并替换当前 talon.exe。'
+			}
+		},
+		mounted() {
+			this.loadVersion()
+		},
+		methods: {
+			val(value) {
+				return textOr(value, '—')
+			},
+			setAction(tone, title, message) {
+				this.actionResult = {
+					tone: tone,
+					title: title,
+					message: message || ''
+				}
+			},
+			async loadVersion() {
+				this.loadingVersion = true
+				this.error = ''
+				try {
+					const v = await callHost('GetVersion')
+					this.version = v || {}
+				} catch (e) {
+					this.error = errorText(e)
+				} finally {
+					this.loadingVersion = false
+				}
+			},
+			async checkUpdate() {
+				if (this.checking || this.applying) {
+					return
+				}
+				this.checking = true
+				this.error = ''
+				this.setAction('', '', '')
+				try {
+					const info = await callHost('CheckUpdate')
+					this.updateInfo = info || {}
+					this.updateResult = null
+				} catch (e) {
+					this.setAction('error', '检查更新失败', errorText(e))
+				} finally {
+					this.checking = false
+				}
+			},
+			askUpdate() {
+				if (!this.canApply) {
+					if (!this.updateInfo || !this.updateInfo.available) {
+						this.setAction('error', '没有可用更新', '请先检查更新，确认有新版本后再执行。')
+					} else if (this.checking) {
+						this.setAction('error', '正在检查更新', '请等检查结束后再执行更新。')
+					}
+					return
+				}
+				this.showConfirm = true
+			},
+			cancelUpdate() {
+				this.showConfirm = false
+			},
+			async confirmUpdate() {
+				if (this.applying) {
+					return
+				}
+				this.showConfirm = false
+				this.applying = true
+				this.error = ''
+				this.setAction('', '', '')
+				try {
+					const r = await callHost('ApplyUpdate', true)
+					this.updateResult = r || {}
+					if (!r || !r.ok) {
+						this.error = (r && r.message) || '后端没有返回更新结果。'
+					} else {
+						if (this.updateInfo) {
+							this.updateInfo.available = false
+							this.updateInfo.current = r.updated || this.updateInfo.current
+							this.updateInfo.message = r.message || '更新完成。'
+						}
+						await this.loadVersion()
+					}
+				} catch (e) {
+					this.updateResult = {
+						ok: false,
+						message: errorText(e),
+						previous: '',
+						updated: '',
+						nodeRestarted: false
+					}
+					this.error = errorText(e)
+				} finally {
+					this.applying = false
+				}
+			}
+		}
+	}
+</script>
+
+<style>
+	.version-head {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		margin-bottom: 10px;
+	}
+
+	.version-brand {
+		display: flex;
+		flex-direction: row;
+		align-items: baseline;
+	}
+
+	.version-name {
+		font-size: 20px;
+		font-weight: 700;
+		color: #4ADE80;
+	}
+
+	.version-sub {
+		font-size: 12px;
+		color: #9A9AA2;
+		margin-left: 8px;
+	}
+
+	.card-head-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		margin-bottom: 6px;
+	}
+
+	.value-row {
+		flex: 1;
+		display: flex;
+		flex-direction: row;
+		justify-content: flex-end;
+	}
+
+	.notes-box {
+		margin-top: 10px;
+		padding: 10px;
+		border-radius: 8px;
+		background-color: #1C1C21;
+		border: 1px solid #303038;
+	}
+
+	.notes-title {
+		font-size: 11px;
+		color: #9A9AA2;
+		margin-bottom: 4px;
+	}
+
+	.notes-text {
+		font-size: 12px;
+		color: #C9C9D1;
+		line-height: 18px;
+		white-space: pre-wrap;
+	}
+
+	.modal-mask {
+		position: fixed;
+		left: 0;
+		top: 0;
+		right: 0;
+		bottom: 0;
+		background-color: rgba(0, 0, 0, 0.68);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		z-index: 999;
+	}
+
+	.modal-card {
+		width: 400px;
+		max-width: 90%;
+		display: flex;
+		flex-direction: column;
+		padding: 20px;
+		border-radius: 14px;
+		background-color: #242428;
+		border: 1px solid #3A3A42;
+	}
+
+	.modal-title {
+		font-size: 18px;
+		font-weight: 700;
+		color: #E8E8EC;
+	}
+
+	.modal-text {
+		font-size: 13px;
+		color: #C9C9D1;
+		line-height: 20px;
+		margin-top: 8px;
+	}
+
+	.modal-warn {
+		margin-top: 12px;
+		padding: 10px;
+		border-radius: 8px;
+		background-color: #2A171A;
+		border: 1px solid #7F1D1D;
+	}
+
+	.modal-warn-text {
+		font-size: 12px;
+		color: #FCA5A5;
+		line-height: 18px;
+	}
+
+	.modal-actions {
+		display: flex;
+		flex-direction: row;
+		justify-content: flex-end;
+		margin-top: 18px;
+	}
+
+	.modal-actions .btn {
+		margin-left: 10px;
+	}
+</style>

@@ -1,0 +1,351 @@
+<template>
+	<view class="app-root">
+		<view v-if="!hostReady" class="host-gate">
+			<view class="host-mark">
+				<text class="host-mark-text">!</text>
+			</view>
+			<text class="host-title">请在 Talon 设置窗口中打开</text>
+			<text class="host-sub">当前页面没有检测到 Wails 宿主 window.go。请从 Talon 托盘菜单打开设置窗口。</text>
+			<text v-if="hostChecking" class="host-checking">正在检测宿主…</text>
+			<text v-else class="host-detail">{{ hostError }}</text>
+			<view class="btn btn-primary host-btn" hover-class="btn-hover" @click="retryHost">
+				<text class="btn-text btn-text-dark">重新检测</text>
+			</view>
+		</view>
+
+		<view v-else class="layout">
+			<view class="sidebar">
+				<view class="brand">
+					<text class="brand-title">Talon</text>
+					<text class="brand-sub">设置</text>
+				</view>
+				<view class="nav">
+					<view v-for="item in navItems" :key="item.key" :class="['nav-item', activePage === item.key ? 'nav-active' : '']" hover-class="nav-hover" @click="switchPage(item.key)">
+						<view :class="['nav-dot', activePage === item.key ? 'nav-dot-on' : 'nav-dot-off']"></view>
+						<text class="nav-text">{{ item.label }}</text>
+					</view>
+				</view>
+				<view class="sidebar-foot">
+					<text class="foot-text">{{ versionLabel }} · {{ roleLabel }}</text>
+					<text v-if="identityError" class="foot-error">{{ identityError }}</text>
+				</view>
+			</view>
+
+			<view class="main">
+				<view class="topbar">
+					<text class="topbar-title">{{ windowTitle }}</text>
+					<view v-if="role !== 'hub'" class="status" hover-class="status-hover" @click="loadOverview">
+						<view :class="['status-dot', statusClass]"></view>
+						<text :class="['status-text', statusClass]">{{ statusLabel }}</text>
+					</view>
+				</view>
+
+				<scroll-view :key="activePage" class="content" :scroll-y="true">
+					<view class="content-inner">
+						<PageOverview v-if="activePage === 'overview'" :overview="overview" :loading="overviewLoading" :error="overviewError" @refresh="loadOverview" @navigate="switchPage" />
+						<PageConnection v-else-if="activePage === 'connection'" @saved="onConnectionSaved" />
+						<PageCapabilities v-else-if="activePage === 'capabilities'" />
+						<PageStartup v-else-if="activePage === 'startup'" />
+						<PageAbout v-else-if="activePage === 'about'" />
+						<PagePlugins v-else-if="activePage === 'plugins'" />
+						<PageHubOverview v-else-if="activePage === 'hub-overview'" />
+						<PageHubNodes v-else-if="activePage === 'hub-nodes'" />
+						<PageHubConfig v-else-if="activePage === 'hub-config'" />
+						<PageHubLogs v-else-if="activePage === 'hub-logs'" />
+						<PageHubUpdate v-else-if="activePage === 'hub-update'" />
+					</view>
+				</scroll-view>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script>
+	import { callHost, errorText, hasWailsHost, textOr } from '../../lib/host'
+	import PageOverview from '../../components/PageOverview.uvue'
+	import PageConnection from '../../components/PageConnection.uvue'
+	import PageCapabilities from '../../components/PageCapabilities.uvue'
+	import PageStartup from '../../components/PageStartup.uvue'
+	import PageAbout from '../../components/PageAbout.uvue'
+	import PagePlugins from '../../components/PagePlugins.uvue'
+	import PageHubOverview from '../../components/PageHubOverview.uvue'
+	import PageHubNodes from '../../components/PageHubNodes.uvue'
+	import PageHubConfig from '../../components/PageHubConfig.uvue'
+	import PageHubLogs from '../../components/PageHubLogs.uvue'
+	import PageHubUpdate from '../../components/PageHubUpdate.uvue'
+
+	export default {
+		components: {
+			PageOverview,
+			PageConnection,
+			PageCapabilities,
+			PageStartup,
+			PageAbout,
+			PagePlugins,
+			PageHubOverview,
+			PageHubNodes,
+			PageHubConfig,
+			PageHubLogs,
+			PageHubUpdate
+		},
+		data() {
+			return {
+				hostReady: false,
+				hostChecking: true,
+				hostAttempts: 0,
+				hostError: '',
+				activePage: 'overview',
+				overview: null,
+				overviewLoading: false,
+				overviewError: '',
+				appVersion: '',
+				role: '',
+				identityError: ''
+			}
+		},
+		computed: {
+			navItems() {
+				if (this.role === 'hub') {
+					return [
+						{ key: 'hub-overview', label: '概览' },
+						{ key: 'hub-nodes', label: '节点' },
+						{ key: 'hub-config', label: '配置' },
+						{ key: 'hub-logs', label: '日志' },
+						{ key: 'hub-update', label: '更新' }
+					]
+				}
+				return [
+					{ key: 'overview', label: '概览' },
+					{ key: 'connection', label: '连接' },
+					{ key: 'capabilities', label: '能力' },
+					{ key: 'startup', label: '启动' },
+					{ key: 'about', label: '关于' },
+					{ key: 'plugins', label: '插件' }
+				]
+			},
+			windowTitle() {
+				if (this.role === 'hub') {
+					return 'Hub 管理'
+				}
+				return this.pageTitle
+			},
+			pageTitle() {
+				for (let i = 0; i < this.navItems.length; i++) {
+					if (this.navItems[i].key === this.activePage) {
+						return this.navItems[i].label
+					}
+				}
+				return 'Talon 设置'
+			},
+			statusLabel() {
+				if (!this.overview) {
+					return this.overviewLoading ? '读取中' : '未连接'
+				}
+				const state = this.overview.state
+				if (state === 'online') {
+					return '已连接'
+				}
+				if (state === 'offline') {
+					return '未连接'
+				}
+				if (state === 'unconfigured') {
+					return '未配置'
+				}
+				if (state === 'pending') {
+					return '待确认'
+				}
+				return '状态未知'
+			},
+			statusClass() {
+				if (!this.overview) {
+					return 'status-idle'
+				}
+				const state = this.overview.state
+				if (state === 'online') {
+					return 'status-online'
+				}
+				if (state === 'offline') {
+					return 'status-offline'
+				}
+				if (state === 'unconfigured') {
+					return 'status-idle'
+				}
+				return 'status-warn'
+			},
+			roleLabel() {
+				if (this.role === 'hub') {
+					return 'Hub'
+				}
+				if (this.role === 'node') {
+					return 'Node'
+				}
+				return 'Node'
+			},
+			versionLabel() {
+				return this.appVersion ? 'v' + this.appVersion : 'Talon'
+			}
+		},
+		mounted() {
+			this.detectHost()
+		},
+		methods: {
+			detectHost() {
+				if (hasWailsHost()) {
+					this.hostReady = true
+					this.hostChecking = false
+					this.hostError = ''
+					this.init()
+					return
+				}
+				if (this.hostAttempts < 12) {
+					this.hostAttempts = this.hostAttempts + 1
+					setTimeout(() => {
+						this.detectHost()
+					}, 120)
+					return
+				}
+				this.hostReady = false
+				this.hostChecking = false
+				this.hostError = '未找到 window.go.main.App；如果这是浏览器直开，请改用 Talon 桌面窗口。'
+			},
+			retryHost() {
+				this.hostAttempts = 0
+				this.hostChecking = true
+				this.hostError = ''
+				this.detectHost()
+			},
+			async init() {
+				await this.loadIdentity()
+				if (this.role !== 'hub') {
+					this.loadOverview()
+				}
+			},
+			async loadIdentity() {
+				this.identityError = ''
+				try {
+					const role = await callHost('Role')
+					this.role = textOr(role, 'node')
+				} catch (e) {
+					this.role = 'node'
+					this.identityError = '角色读取失败：' + errorText(e)
+				}
+				this.activePage = this.role === 'hub' ? 'hub-overview' : 'overview'
+				try {
+					const v = await callHost('GetVersion')
+					this.appVersion = v && v.current ? String(v.current) : ''
+				} catch (e) {
+					this.appVersion = ''
+					if (this.identityError) {
+						this.identityError = this.identityError + '；版本读取失败'
+					} else {
+						this.identityError = '版本读取失败：' + errorText(e)
+					}
+				}
+			},
+			async loadOverview() {
+				if (!this.hostReady || this.overviewLoading) {
+					return
+				}
+				this.overviewLoading = true
+				this.overviewError = ''
+				try {
+					const ov = await callHost('GetOverview')
+					this.overview = ov || null
+				} catch (e) {
+					this.overviewError = errorText(e)
+				} finally {
+					this.overviewLoading = false
+				}
+			},
+			switchPage(key) {
+				this.activePage = key
+				if (key === 'overview') {
+					this.loadOverview()
+				}
+			},
+			onConnectionSaved() {
+				this.loadOverview()
+			}
+		}
+	}
+</script>
+
+<style>
+	.host-gate {
+		width: 100%;
+		height: 100vh;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		background-color: #1A1A1E;
+	}
+
+	.host-mark {
+		width: 46px;
+		height: 46px;
+		border-radius: 23px;
+		background-color: #2A2414;
+		border: 1px solid #7C5A16;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		margin-bottom: 16px;
+	}
+
+	.host-mark-text {
+		font-size: 20px;
+		font-weight: 700;
+		color: #FBBF24;
+	}
+
+	.host-title {
+		font-size: 20px;
+		font-weight: 700;
+		color: #E8E8EC;
+	}
+
+	.host-sub {
+		font-size: 13px;
+		color: #9A9AA2;
+		line-height: 20px;
+		text-align: center;
+		max-width: 460px;
+		margin-top: 10px;
+	}
+
+	.host-checking {
+		font-size: 12px;
+		color: #6B6B73;
+		margin-top: 10px;
+	}
+
+	.host-detail {
+		font-size: 11px;
+		color: #6B6B73;
+		line-height: 17px;
+		text-align: center;
+		max-width: 520px;
+		margin-top: 10px;
+	}
+
+	.host-btn {
+		margin-top: 18px;
+	}
+
+	.nav-hover {
+		background-color: #26262C;
+	}
+
+	.foot-error {
+		font-size: 10px;
+		color: #F87171;
+		line-height: 14px;
+		margin-top: 4px;
+		word-break: break-all;
+	}
+
+	.status-hover {
+		opacity: 0.82;
+	}
+</style>

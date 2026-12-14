@@ -1,0 +1,8 @@
+8e43b990838259c5752f0e3fc1f129af *verify.py
+6bdf8b0ac0dd81c2dd332723f010892a *verify-pty.py
+c7825cf86ab159ead82c0b4bc102c4a6 *verify-proc.py
+5988b0db251025b373b60e565bd610e4 *verify-computer.py
+f28968023c640ef7cad27971d04184e3 *verify-pair.py
+918c63545bce56985ab2c7398b91a29c *verify-notify.py
+dea7fd554f49080f3a9be0b8e92b1865 *verify-lease.py
+8ee82cca32dcf3e86c1b4c52ccb017d9 *verify-limit.py

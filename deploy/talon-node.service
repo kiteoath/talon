@@ -1,0 +1,28 @@
+[Unit]
+Description=Talon Node — 接受 hub 指令的执行端点
+Documentation=https://github.com/your-org/talon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# 凭据放 config.toml（600），命令行只给目录 —— 避免令牌出现在 ps / journal 里
+ExecStart=/opt/talon/talon node --data-dir /var/lib/talon
+Restart=always
+RestartSec=5s
+KillMode=mixed
+TimeoutStopSec=10s
+
+# 注意：node 的职责就是执行任意命令，所以 PROTECT 类选项一律不能开：
+#   ProtectSystem / ReadOnlyPaths / ProtectHome 会让 fs.write 失效
+#   PrivateTmp 会让用户看不到 /tmp 下别人建的文件
+#   RestrictNamespaces / SystemCallFilter 会打断编译、容器等常用命令
+#
+# 唯一保留的是提权阻断。若确实需要 sudo，把它注释掉。
+NoNewPrivileges=true
+
+# 文件描述符：长任务和 PTY 会占用较多
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

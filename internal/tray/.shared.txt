@@ -1,0 +1,31 @@
+
+// sessionBusAddress resolves the D-Bus session bus. Scheduled starts (nohup,
+// systemd units, login hooks) often inherit no DBUS_SESSION_BUS_ADDRESS, so the
+// conventional sockets are probed before giving up.
+func sessionBusAddress() string {
+	if a := strings.TrimSpace(os.Getenv("DBUS_SESSION_BUS_ADDRESS")); a != "" {
+		return a
+	}
+	candidates := make([]string, 0, 2)
+	if rt := strings.TrimSpace(os.Getenv("XDG_RUNTIME_DIR")); rt != "" {
+		candidates = append(candidates, filepath.Join(rt, "bus"))
+	}
+	candidates = append(candidates, fmt.Sprintf("/run/user/%d/bus", os.Getuid()))
+	for _, p := range candidates {
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			return "unix:path=" + p
+		}
+	}
+	return ""
+}
+
+func iconPNG(i Icon) []byte {
+	switch i {
+	case IconConnected:
+		return trayassets.ConnectedPNG
+	case IconError:
+		return trayassets.ErrorPNG
+	default:
+		return trayassets.ConnectingPNG
+	}
+}

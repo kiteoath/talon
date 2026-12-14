@@ -1,0 +1,18 @@
+{
+  "pages": [
+    {
+      "path": "pages/index/index",
+      "style": {
+        "navigationBarTitleText": "Talon 设置",
+        "navigationStyle": "custom"
+      }
+    }
+  ],
+  "globalStyle": {
+    "navigationBarTextStyle": "white",
+    "navigationBarTitleText": "Talon 设置",
+    "navigationBarBackgroundColor": "#1A1A1E",
+    "backgroundColor": "#1A1A1E",
+    "navigationStyle": "custom"
+  }
+}

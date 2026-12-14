@@ -1,0 +1,6 @@
+{
+  "version": "0.5.0",
+  "published_at": "2026-12-13",
+  "notes": "Talon 0.5.0：browser.cdp 九原语（launch/targets/navigate/snapshot/evaluate/click/type/screenshot/cookies/pdf）、浏览器运行时选择（Chromium / Playwright / 系统浏览器）、可配置 CDP profile 目录与 sandbox 开关、exec --stream 流式输出、进程树清理、审计日志。",
+  "url": "https://dashboard.kites.zone/talon-bin/talon-win-amd64.exe"
+}

@@ -1,0 +1,165 @@
+# Talon
+
+跨机器的执行层。`hub` 跑在服务器上管连接，`node` 跑在目标机器上执行命令 ——
+一个 Go 单二进制，一套 WebSocket 协议，Windows 一期内核已完整落地。
+
+```
+┌─────────────┐   HTTP/SSE    ┌──────────────┐    WebSocket     ┌──────────────┐
+│  Hermes 插件 │ ────────────▶ │     hub      │ ───────────────▶ │     node     │
+│  curl / UI  │   Bearer      │  :18790      │  hello/exec/...  │  PC / 云主机  │
+└─────────────┘               └──────────────┘                  └──────────────┘
+```
+
+## 能力
+
+| 能力 | 说明 |
+|---|---|
+| `sys.info` | CPU / 内存 / 磁盘 |
+| `shell.exec` | 同步或流式（SSE）执行命令 |
+| `fs.list` / `fs.read` / `fs.write` | 远端文件读写，支持分页与追加 |
+| `process.manage` | 后台进程托管：start / list / log / kill，按 session 隔离 |
+| `pty` | 交互式会话（Windows 用 ConPTY） |
+| `screen.snapshot` | 截图，png/jpeg，可缩放 |
+| `computer.act` | 鼠标键盘注入（click / type / key / scroll / drag） |
+| `notify` | 目标机弹系统通知 |
+| `pair` | 一次性配对码换发节点专属令牌 |
+
+屏幕类能力受 **租约** 保护（§5.9）：同一时刻只允许一个 session 操作屏幕，
+不带 `lease_id` 的单次调用自动获得 30 秒一次性租约，行为与未加租约前一致。
+
+## 快速开始
+
+```bash
+# 编译
+go build -o talon.exe ./cmd/talon
+
+# hub（管理 API 只在回环）
+talon.exe hub --port 18790 --data-dir C:\Programs\talon
+
+# node（首次可用配对码）
+talon.exe node --hub ws://127.0.0.1:18790/hub --token <token> --data-dir <dir> --name PC-01
+
+# 安装/升级只走安装包（不再用 curl | bash / irm | iex）
+#   Windows: 解压 talon-<ver>-windows-amd64.zip 后执行 install-windows.ps1
+#   Linux:   解压 talon-<ver>-linux-<arch>.tar.gz 后执行 ./install-linux.sh --pair CODE
+#   节点自升级：talon update --check / talon update
+```
+
+## 版本
+
+```bash
+talon.exe --version
+talon.exe -v
+talon.exe version
+# Talon 0.5.0 (protocol 1)
+```
+
+三种形式等价：只把版本横幅写到 stdout，stderr 为空，退出码 0。脚本里可以直接
+`ver=$(talon.exe --version)`，不会混入 `unknown command` 噪音。未知命令仍然走
+原来的报错分支（stderr + 退出码 2）。
+
+管理 API 全在 `127.0.0.1:18790`，只认 `Authorization: Bearer <node_token>`：
+
+```bash
+curl -H "Authorization: Bearer $TOK" http://127.0.0.1:18790/nodes
+curl -H "Authorization: Bearer $TOK" -X POST http://127.0.0.1:18790/invoke \
+  -d '{"host":"local","action":"shell.exec","params":{"command":"echo hi"}}'
+```
+
+`talon exec` 是同一接口的 CLI。默认同步执行；加 `--stream` 时直接消费
+`POST /invoke/stream`，远端 stdout/stderr 边收边写到本机同名流，不加前缀，
+可以直接接管道；进程退出码取远端 `exit` 事件的 `code`（`--json` 与
+`--stream` 互斥）。
+
+```bash
+talon.exe exec --hub http://127.0.0.1:18790 --stream --command "ping -n 5 127.0.0.1"
+```
+
+Windows 下 `talon node` / `talon hub` 会常驻托盘。hub 的「打开 Dashboard」只在
+`config.toml` 显式配置了 `dashboard_url = "https://..."` 时出现；没有配置就不显示，
+不会猜地址。
+
+## 未配置时的行为
+
+`talon node` 不再因为缺少 `hub` / `token` 直接退出，而是进入**待配置**状态：
+
+- 进程保持常驻，托盘图标与菜单仍然可用；状态文案是「未配置 Hub」，
+  菜单项是「打开节点设置」（启动 `talon-ui.exe --role node --data-dir <dir>`）
+  与「退出」。
+- 日志只写一次：
+  `talon node: 尚未配置 Hub 地址与令牌，请在设置界面填入（托盘图标 → 打开节点设置）`。
+- 节点每 2 秒 stat 一次 `<data-dir>/config.toml`；mtime 或 size 变化才重新读取。
+  一旦 `hub` 与 `token`（或 `--pair`）齐备，就自动开始连接，**不需要重启进程**。
+  设置窗口「连接」页保存后写的就是同一个文件，因此保存即生效。
+- 已连接后如果 `hub` / `token` 又被修改，当前版本不会热重连，而是在日志里提示
+  重启节点后生效。
+- 待配置态下填入的令牌如果被 Hub 拒绝（401/403），进程**不退出**：托盘转为
+  「令牌被拒」，在设置里再次修改连接参数后自动重试。
+- `--pair` 的流程不变：命令行给了配对码就走原有的配对握手，配对成功后写回
+  `config.toml` 再连接。
+- 同机闸仍按 `PROTOCOL.md` §12 生效：`--hub` 指向回环地址（无
+  `--allow-local-hub`），或启动时 `config.toml` 已经是完整的回环配置，仍会拒绝
+  启动。待配置态下由设置界面新写入的回环地址会被采纳并尝试连接（日志会提示
+  hub 自带 local 节点，通常不必再跑 node），避免保存后仍无路可走。
+- `talon doctor` 在未配置时不再报错，而是打印托盘入口与 `config.toml` 的绝对路径。
+- 无桌面/CI 环境设置 `TALON_NO_TRAY=1`，节点逻辑照常运行但不创建托盘图标。
+
+## 目录结构
+
+```
+cmd/talon/          CLI：hub / node / pair / browser / doctor / ui / restart / update / version
+cmd/talon-ui/       node 本机 UI（Wails + WebView2，六页）
+internal/hub/       管理 API、节点表、租约、配对码、审计
+internal/node/      WS 客户端、心跳、执行分发
+internal/executor/  各能力的平台实现（*_windows.go / *_other.go），含脱离进程树通道
+internal/protocol/  帧格式、读写超时
+internal/tray/      托盘状态机；Windows systray + Linux SNI/XEmbed 实现
+internal/ui/        UI 的后端绑定
+```
+
+## 验收
+
+每个能力都有独立的验收脚本，全部自起临时实例、跑完清理、不碰生产端口：
+
+```bash
+python verify.py            # 21 项：核心 + 安全 + 弱网
+python verify-pty.py        # 13 项：交互式会话
+python verify-proc.py       # 14 项：后台进程
+python verify-computer.py   # 12 项：桌面操作
+python verify-pair.py       # 11 项：配对码
+python verify-notify.py     #  9 项：通知
+python verify-lease.py      # 14 项：屏幕租约
+python verify-limit.py      # 输出与连接上限
+```
+
+`go test ./...` 覆盖协议、配置、租约、配对、执行器边界。
+
+## 文档
+
+| 文件 | 内容 |
+|---|---|
+| `PROTOCOL.md` | **契约**。字段、路径、错误码以它为准 |
+| `INSTALL.md` | 安装包安装 / 升级（Windows + Linux），不再用在线一键脚本 |
+| `UPDATE.md` | `talon update`：检查、校验、替换、重启、回滚与脱离子进程 |
+| `DEPLOY.md` | 部署布局、计划任务、自启与自愈、安装包构建 |
+| `AUDIT.md` / `AUDIT-WEAKNET.md` | 安全审计与弱网审计结论 |
+| `PTY.md` `PROC.md` `COMPUTER.md` `NOTIFY.md` `PAIR.md` `LEASE.md` `LIMIT.md` `UI.md` | 各能力的实现要点 |
+| `LINUX.md` | Linux 节点：X11/D-Bus 实现、中文输入的两个坑、已知限制 |
+| `TASK*.md` | 每个里程碑的任务契约 |
+
+## 平台
+
+| 平台 | 状态 |
+|---|---|
+| Windows | 一期已完整（9 项能力） |
+| Linux | **已完成（9 项能力齐平 Windows）**：X11 截图、XTest 输入（含中文）、D-Bus 通知、真 PTY。仅 X11，Wayland 不声明 GUI 能力。详见 `LINUX.md` |
+| Android | 三期 |
+| HarmonyOS | 四期 |
+
+## 约定
+
+- 依赖只有 `gorilla/websocket`、`golang.org/x/sys`、`github.com/energye/systray`
+  （Windows 托盘；Linux 不编译该实现），UI 另加 Wails。
+- 不引入 cgo。
+- 二进制必须能交叉编译到 Linux（`GOOS=linux GOARCH=amd64 go build ./...`）。
+- 数据目录默认是 exe 所在目录；**禁止装到 `Program Files`**（无写权限）。

@@ -1,0 +1,251 @@
+<template>
+	<view class="page-body">
+		<view class="page-head">
+			<view class="page-head-text">
+				<text class="page-title">概览</text>
+				<text class="page-sub">本机节点与 Hub 的连接状态</text>
+			</view>
+			<view class="btn btn-ghost" hover-class="btn-hover" @click="refresh">
+				<text class="btn-text">{{ loading ? '读取中…' : '刷新' }}</text>
+			</view>
+		</view>
+
+		<view v-if="error" class="result result-error">
+			<text class="result-title">读取失败</text>
+			<text class="result-msg">{{ error }}</text>
+		</view>
+
+		<view class="card hero">
+			<view class="hero-top">
+				<view :class="['badge', toneClass]">
+					<view :class="['hero-dot', dotClass]"></view>
+					<text class="badge-text">{{ badgeLabel }}</text>
+				</view>
+				<text class="hero-version" v-if="ov.version">Talon {{ ov.version }}</text>
+			</view>
+			<text class="hero-detail">{{ detailText }}</text>
+			<view class="btn-row" v-if="showConfigHint">
+				<view class="btn btn-primary" hover-class="btn-hover" @click="goConnection">
+					<text class="btn-text btn-text-dark">去配置连接</text>
+				</view>
+			</view>
+		</view>
+
+		<view class="card">
+			<text class="card-title">节点</text>
+			<view class="kv">
+				<text class="label">节点名</text>
+				<text class="value">{{ val(ov.nodeName) }}</text>
+			</view>
+			<view class="kv">
+				<text class="label">节点 ID</text>
+				<text class="value mono">{{ val(ov.nodeId) }}</text>
+			</view>
+			<view class="kv">
+				<text class="label">版本</text>
+				<text class="value">{{ val(ov.version) }}</text>
+			</view>
+			<view class="kv">
+				<text class="label">{{ lastSeenLabel }}</text>
+				<text class="value">{{ val(ov.lastSeen) }}</text>
+			</view>
+			<view class="kv kv-last">
+				<text class="label">令牌</text>
+				<view class="value-row">
+					<view :class="['badge', ov.tokenConfigured ? 'badge-ok' : 'badge-warn']">
+						<text class="badge-text">{{ ov.tokenConfigured ? '已配置' : '未配置' }}</text>
+					</view>
+				</view>
+			</view>
+		</view>
+
+		<view class="card">
+			<text class="card-title">Hub</text>
+			<view class="kv">
+				<text class="label">Hub 地址</text>
+				<text class="value mono">{{ val(ov.hubUrl) }}</text>
+			</view>
+			<view class="kv">
+				<text class="label">可达</text>
+				<view class="value-row">
+					<view :class="['badge', ov.hubReachable ? 'badge-ok' : 'badge-idle']">
+						<text class="badge-text">{{ ov.hubReachable ? '可达' : '未确认' }}</text>
+					</view>
+				</view>
+			</view>
+			<view class="kv">
+				<text class="label">Hub 版本</text>
+				<text class="value">{{ val(ov.hubVersion) }}</text>
+			</view>
+			<view class="kv kv-last">
+				<text class="label">协议</text>
+				<text class="value">{{ ov.hubProtocol ? 'v' + ov.hubProtocol : '—' }}</text>
+			</view>
+		</view>
+
+		<view class="card">
+			<text class="card-title">本机路径</text>
+			<view class="kv">
+				<text class="label">数据目录</text>
+				<text class="value mono">{{ val(ov.dataDir) }}</text>
+			</view>
+			<view class="kv kv-last">
+				<text class="label">配置文件</text>
+				<text class="value mono">{{ val(ov.configPath) }}</text>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script>
+	export default {
+		props: {
+			overview: {
+				type: Object,
+				default: null
+			},
+			loading: {
+				type: Boolean,
+				default: false
+			},
+			error: {
+				type: String,
+				default: ''
+			}
+		},
+		emits: ['refresh', 'navigate'],
+		computed: {
+			ov() {
+				return this.overview || {}
+			},
+			badgeLabel() {
+				const state = this.ov.state
+				if (state === 'online') {
+					return '已连接'
+				}
+				if (state === 'offline') {
+					return '不可达'
+				}
+				if (state === 'unconfigured') {
+					return '未配置'
+				}
+				if (state === 'pending') {
+					return '待确认'
+				}
+				return this.ov.stateLabel || '状态未知'
+			},
+			toneClass() {
+				const state = this.ov.state
+				if (state === 'online') {
+					return 'badge-ok'
+				}
+				if (state === 'offline') {
+					return 'badge-error'
+				}
+				if (state === 'unconfigured') {
+					return 'badge-idle'
+				}
+				return 'badge-warn'
+			},
+			dotClass() {
+				const state = this.ov.state
+				if (state === 'online') {
+					return 'dot-ok'
+				}
+				if (state === 'offline') {
+					return 'dot-error'
+				}
+				if (state === 'unconfigured') {
+					return 'dot-idle'
+				}
+				return 'dot-warn'
+			},
+			detailText() {
+				if (this.error) {
+					return this.error
+				}
+				if (this.loading && !this.ov.state) {
+					return '正在读取连接状态…'
+				}
+				return this.ov.statusDetail || '还没有可显示的状态。'
+			},
+			lastSeenLabel() {
+				return this.ov.lastSeenLabel || '最后在线'
+			},
+			showConfigHint() {
+				return this.ov.state === 'unconfigured'
+			}
+		},
+		methods: {
+			val(value) {
+				if (value === null || value === undefined) {
+					return '—'
+				}
+				const s = String(value)
+				return s.trim() === '' ? '—' : s
+			},
+			refresh() {
+				this.$emit('refresh')
+			},
+			goConnection() {
+				this.$emit('navigate', 'connection')
+			}
+		}
+	}
+</script>
+
+<style>
+	.hero {
+		padding: 18px;
+	}
+
+	.hero-top {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.hero-dot {
+		width: 7px;
+		height: 7px;
+		border-radius: 4px;
+		margin-right: 6px;
+		background-color: #6B6B73;
+	}
+
+	.dot-ok {
+		background-color: #4ADE80;
+	}
+
+	.dot-error {
+		background-color: #F87171;
+	}
+
+	.dot-warn {
+		background-color: #FBBF24;
+	}
+
+	.dot-idle {
+		background-color: #6B6B73;
+	}
+
+	.hero-version {
+		font-size: 12px;
+		color: #9A9AA2;
+	}
+
+	.hero-detail {
+		font-size: 12px;
+		color: #C9C9D1;
+		line-height: 19px;
+		margin-top: 10px;
+	}
+
+	.value-row {
+		flex: 1;
+		display: flex;
+		flex-direction: row;
+		justify-content: flex-end;
+	}
+</style>

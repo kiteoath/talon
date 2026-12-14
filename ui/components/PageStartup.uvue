@@ -1,0 +1,275 @@
+<template>
+	<view class="page-body">
+		<view class="page-head">
+			<view class="page-head-text">
+				<text class="page-title">启动</text>
+				<text class="page-sub">随系统登录启动与启动行为</text>
+			</view>
+			<view class="btn btn-ghost" hover-class="btn-hover" @click="load">
+				<text class="btn-text">{{ loading ? '读取中…' : '刷新' }}</text>
+			</view>
+		</view>
+
+		<view v-if="error" class="result result-error">
+			<text class="result-title">读取失败</text>
+			<text class="result-msg">{{ error }}</text>
+		</view>
+
+		<view v-if="notice" :class="['result', noticeClass]">
+			<text class="result-title">{{ noticeTitle }}</text>
+			<text class="result-msg">{{ notice }}</text>
+		</view>
+
+		<view v-if="!loading && info.supported === false" class="result result-warn">
+			<text class="result-title">当前环境不支持自启设置</text>
+			<text class="result-msg">{{ info.message || '后端未检测到可用的开机自启机制。' }}</text>
+		</view>
+
+		<view class="card">
+			<view class="switch-row">
+				<view class="switch-text">
+					<text class="row-title">随系统登录自启</text>
+					<text class="row-desc">登录后自动启动节点；具体机制由平台决定。</text>
+				</view>
+				<switch :checked="!!info.autostartEnabled" :disabled="!info.supported || busy !== ''" color="#4ADE80" @change="onAutostart" />
+			</view>
+			<view class="switch-foot">
+				<view :class="['badge', autostartTone]">
+					<text class="badge-text">{{ autostartState }}</text>
+				</view>
+				<text class="switch-foot-text">{{ !info.mechanism || info.mechanism === 'windows-run' ? '注册表读取结果' : val(info.mechanismLabel) }}</text>
+			</view>
+		</view>
+
+		<view class="card">
+			<view class="switch-row">
+				<view class="switch-text">
+					<text class="row-title">启动时最小化</text>
+					<text class="row-desc">写入 config.toml 的 start_minimized，节点启动时最小化控制台。</text>
+				</view>
+				<switch :checked="!!info.startMinimized" :disabled="busy !== ''" color="#4ADE80" @change="onMinimized" />
+			</view>
+			<view class="switch-foot">
+				<view :class="['badge', info.startMinimized ? 'badge-ok' : 'badge-idle']">
+					<text class="badge-text">{{ info.startMinimized ? '已开启' : '已关闭' }}</text>
+				</view>
+				<text class="switch-foot-text">config.toml</text>
+			</view>
+		</view>
+
+		<view class="card">
+			<text class="card-title">自启详情</text>
+			<view class="kv">
+				<text class="label">是否生效</text>
+				<view class="value-row">
+					<view :class="['badge', autostartTone]">
+						<text class="badge-text">{{ autostartState }}</text>
+					</view>
+				</view>
+			</view>
+			<view class="kv">
+				<text class="label">当前命令</text>
+				<text class="value mono">{{ val(info.autostartCommand) }}</text>
+			</view>
+			<view class="kv">
+				<text class="label">期望命令</text>
+				<text class="value mono">{{ val(info.expectedCommand) }}</text>
+			</view>
+			<view class="kv">
+				<text class="label">命令匹配</text>
+				<view class="value-row">
+					<view :class="['badge', !info.autostartEnabled ? 'badge-idle' : (info.autostartMatches ? 'badge-ok' : 'badge-warn')]">
+						<text class="badge-text">{{ !info.autostartEnabled ? '未写入' : (info.autostartMatches ? '一致' : '不一致') }}</text>
+					</view>
+				</view>
+			</view>
+			<view v-if="!info.mechanism || info.mechanism === 'windows-run'" class="kv">
+				<text class="label">注册表</text>
+				<text class="value mono">{{ val(info.registryPath) }}</text>
+			</view>
+			<view v-if="!info.mechanism || info.mechanism === 'windows-run'" class="kv">
+				<text class="label">值名</text>
+				<text class="value mono">{{ val(info.autostartValueName) }}</text>
+			</view>
+			<view v-if="info.mechanism && info.mechanism !== 'windows-run'" class="kv">
+				<text class="label">机制</text>
+				<text class="value">{{ val(info.mechanismLabel) }}</text>
+			</view>
+			<view v-if="info.mechanism && info.mechanism !== 'windows-run'" class="kv">
+				<text class="label">探测结果</text>
+				<text class="value mono">{{ val(info.detected) }}</text>
+			</view>
+			<view class="kv">
+				<text class="label">节点程序</text>
+				<text class="value mono">{{ val(info.nodeExe) }}</text>
+			</view>
+			<view class="kv kv-last">
+				<text class="label">设置文件</text>
+				<text class="value mono">{{ val(info.settingsFile) }}</text>
+			</view>
+		</view>
+
+		<text class="tiny dim">开机自启由系统登录项管理；修改后通常在下一次登录时生效。</text>
+	</view>
+</template>
+
+<script>
+	import { callHost, errorText } from '../lib/host'
+
+	export default {
+		data() {
+			return {
+				info: {},
+				loading: true,
+				busy: '',
+				notice: '',
+				error: ''
+			}
+		},
+		computed: {
+			autostartState() {
+				if (this.info.supported === false) {
+					return '不支持'
+				}
+				if (this.info.autostartEnabled && this.info.autostartMatches) {
+					return '已生效'
+				}
+				if (this.info.autostartEnabled) {
+					return '已写入，但命令不一致'
+				}
+				return '未开启'
+			},
+			autostartTone() {
+				if (this.info.supported === false) {
+					return 'badge-error'
+				}
+				if (this.info.autostartEnabled && this.info.autostartMatches) {
+					return 'badge-ok'
+				}
+				if (this.info.autostartEnabled) {
+					return 'badge-warn'
+				}
+				return 'badge-idle'
+			},
+			noticeClass() {
+				const s = this.notice || ''
+				if (s.indexOf('失败') >= 0 || s.indexOf('无法') >= 0 || s.indexOf('请先') >= 0 || s.indexOf('不支持') >= 0) {
+					return 'result-error'
+				}
+				return 'result-ok'
+			},
+			noticeTitle() {
+				return this.noticeClass === 'result-error' ? '操作未完成' : '已更新'
+			}
+		},
+		mounted() {
+			this.load()
+		},
+		methods: {
+			async load() {
+				this.loading = true
+				this.error = ''
+				try {
+					const r = await callHost('GetStartup')
+					this.info = r || {}
+				} catch (e) {
+					this.error = errorText(e)
+				} finally {
+					this.loading = false
+				}
+			},
+			async onAutostart(e) {
+				if (this.busy || this.info.supported === false) {
+					return
+				}
+				const enabled = e && e.detail ? !!e.detail.value : false
+				this.busy = 'autostart'
+				this.notice = ''
+				try {
+					const r = await callHost('SetAutostart', enabled)
+					this.info = r || {}
+					this.notice = (r && r.message) || (enabled ? '已写入开机自启。' : '已删除开机自启项。')
+				} catch (err) {
+					this.error = errorText(err)
+					await this.load()
+				} finally {
+					this.busy = ''
+				}
+			},
+			async onMinimized(e) {
+				if (this.busy) {
+					return
+				}
+				const enabled = e && e.detail ? !!e.detail.value : false
+				this.busy = 'minimized'
+				this.notice = ''
+				try {
+					const r = await callHost('SetStartMinimized', enabled)
+					this.info = r || {}
+					this.notice = (r && r.message) || (enabled ? '已开启启动时最小化。' : '已关闭启动时最小化。')
+				} catch (err) {
+					this.error = errorText(err)
+					await this.load()
+				} finally {
+					this.busy = ''
+				}
+			},
+			val(value) {
+				if (value === null || value === undefined) {
+					return '—'
+				}
+				const s = String(value)
+				return s.trim() === '' ? '—' : s
+			}
+		}
+	}
+</script>
+
+<style>
+	.switch-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.switch-text {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		padding-right: 16px;
+	}
+
+	.row-title {
+		font-size: 14px;
+		font-weight: 600;
+		color: #E8E8EC;
+	}
+
+	.row-desc {
+		font-size: 12px;
+		color: #9A9AA2;
+		line-height: 18px;
+		margin-top: 4px;
+	}
+
+	.switch-foot {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		margin-top: 10px;
+	}
+
+	.switch-foot-text {
+		font-size: 11px;
+		color: #6B6B73;
+		margin-left: 8px;
+	}
+
+	.value-row {
+		flex: 1;
+		display: flex;
+		flex-direction: row;
+		justify-content: flex-end;
+	}
+</style>

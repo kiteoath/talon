@@ -1,0 +1,1009 @@
+// Package ui implements the backend of the Talon desktop settings window.
+//
+// The UI is a separate, short-lived process. It reads and writes the same
+// config.toml as `talon node` through internal/config, asks the loopback hub
+// management API for live node state, and never starts or stops the node
+// unless the user explicitly asks for a one-click update.
+package ui
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/gorilla/websocket"
+
+	"talon/internal/config"
+	"talon/internal/executor"
+	"talon/internal/protocol"
+)
+
+const (
+	// DefaultHubAPI is the loopback management API used by `talon hub`.
+	DefaultHubAPI = "http://127.0.0.1:18790"
+	// DefaultUpdateBase is the public binary directory.
+	DefaultUpdateBase = "https://dashboard.kites.zone/talon-bin/"
+
+	RegistryRunPath = `Software\Microsoft\Windows\CurrentVersion\Run`
+	AutostartValue  = "TalonNode"
+)
+
+// Core is the UI backend. One instance lives for the lifetime of the window.
+type Core struct {
+	DataDir    string
+	HubAPI     string
+	UpdateBase string
+	NodeExe    string
+	HTTP       *http.Client
+	// Role is "node" or "hub". It only affects a few messages and which
+	// process ApplyUpdate restarts; the CLI behavior is unchanged.
+	Role string
+
+	mu sync.Mutex
+}
+
+// NewCore creates a backend rooted at dataDir.
+func NewCore(dataDir string) *Core {
+	if dataDir == "" {
+		dataDir = "."
+	}
+	if abs, err := filepath.Abs(dataDir); err == nil {
+		dataDir = abs
+	}
+	return &Core{
+		DataDir:    dataDir,
+		HubAPI:     DefaultHubAPI,
+		UpdateBase: DefaultUpdateBase,
+		HTTP:       &http.Client{Timeout: 15 * time.Second},
+		Role:       "node",
+	}
+}
+
+// ------------------------------------------------------------------ overview
+
+// Overview is everything the overview page shows.
+type Overview struct {
+	State           string `json:"state"` // online | offline | pending | unconfigured | unknown
+	StateLabel      string `json:"stateLabel"`
+	StatusDetail    string `json:"statusDetail"`
+	HubURL          string `json:"hubUrl"`
+	NodeName        string `json:"nodeName"`
+	NodeID          string `json:"nodeId"`
+	Version         string `json:"version"`
+	LastSeen        string `json:"lastSeen"`
+	LastSeenLabel   string `json:"lastSeenLabel"`
+	LastSeenUnix    int64  `json:"lastSeenUnix"`
+	HubReachable    bool   `json:"hubReachable"`
+	HubVersion      string `json:"hubVersion"`
+	HubProtocol     int    `json:"hubProtocol"`
+	TokenConfigured bool   `json:"tokenConfigured"`
+	DataDir         string `json:"dataDir"`
+	ConfigPath      string `json:"configPath"`
+}
+
+type nodeRecord struct {
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Platform string   `json:"platform"`
+	Online   bool     `json:"online"`
+	Status   string   `json:"status"`
+	Approved bool     `json:"approved"`
+	LastSeen int64    `json:"last_seen"`
+	Caps     []string `json:"caps"`
+	Builtin  bool     `json:"builtin"`
+}
+
+type healthRecord struct {
+	OK       bool   `json:"ok"`
+	Version  string `json:"version"`
+	Protocol int    `json:"protocol"`
+}
+
+// GetOverview reads config.toml and, when the hub is reachable, the live
+// /nodes table. It never mutates anything.
+func (c *Core) GetOverview() Overview {
+	values, cfgErr := config.Load(c.DataDir)
+	name := strings.TrimSpace(values.Name)
+	if name == "" {
+		name, _ = os.Hostname()
+	}
+	out := Overview{
+		State:           "unconfigured",
+		StateLabel:      "未配置",
+		HubURL:          strings.TrimSpace(values.Hub),
+		NodeName:        name,
+		Version:         protocol.Version,
+		TokenConfigured: strings.TrimSpace(values.Token) != "",
+		DataDir:         c.DataDir,
+		ConfigPath:      config.Path(c.DataDir),
+	}
+	if cfgErr != nil {
+		out.State = "unknown"
+		out.StateLabel = "配置不可读"
+		out.StatusDetail = "读取 config.toml 失败：" + cfgErr.Error()
+		return out
+	}
+
+	// The node writes its assigned id to the log on every successful connect.
+	// Use it as a fallback identity when the hub is down or the node was
+	// renamed after its last run.
+	logID, logTime, logConnected := c.lastConnectionFromLogs()
+	if logID != "" {
+		out.NodeID = logID
+	}
+	if !logTime.IsZero() {
+		out.LastSeen = logTime.Format("2006-01-02 15:04:05")
+		out.LastSeenUnix = logTime.Unix()
+	}
+
+	// `talon node` stays resident and waits for both halves of the credential,
+	// so a missing hub or token is "未配置" here too — not "离线".
+	if out.HubURL == "" || !out.TokenConfigured {
+		out.State = "unconfigured"
+		out.StateLabel = "未配置"
+		switch {
+		case out.HubURL == "" && !out.TokenConfigured:
+			out.StatusDetail = "还没有填写 Hub 地址和令牌。打开「连接」页完成配置。"
+		case out.HubURL == "":
+			out.StatusDetail = "还没有填写 Hub 地址。打开「连接」页完成配置。"
+		default:
+			out.StatusDetail = "还没有填写节点令牌。打开「连接」页完成配置。"
+		}
+		return out
+	}
+
+	// 远程 Hub：管理 API 只在 hub 本机的回环地址上，节点机器探不到
+	// /health，所以改用节点日志里最后一条连接记录判断在线状态。
+	if !isLocalHubURL(out.HubURL) {
+		out.LastSeenLabel = "最近连接"
+		switch {
+		case logID != "" && logConnected:
+			out.State = "online"
+			out.StateLabel = "已连接"
+			out.StatusDetail = "远程 Hub " + out.HubURL + "：日志显示最近一次连接成功。"
+		case !logTime.IsZero():
+			out.State = "offline"
+			out.StateLabel = "离线"
+			out.StatusDetail = "远程 Hub " + out.HubURL + "：日志显示最后一次连接已断开。"
+		default:
+			out.State = "unknown"
+			out.StateLabel = "状态未知"
+			out.StatusDetail = "远程 Hub " + out.HubURL + "：日志里没有连接记录。"
+		}
+		return out
+	}
+
+	health, healthErr := c.fetchHealth()
+	if healthErr != nil {
+		out.State = "offline"
+		out.StateLabel = "离线"
+		out.StatusDetail = "Hub 未运行（" + c.HubAPI + "）：" + healthErr.Error()
+		out.LastSeenLabel = "最近连接"
+		return out
+	}
+	out.HubReachable = true
+	out.HubVersion = health.Version
+	out.HubProtocol = health.Protocol
+
+	token := strings.TrimSpace(values.NodeToken)
+	if token == "" {
+		token = strings.TrimSpace(values.Token)
+	}
+	if token == "" {
+		out.State = "unknown"
+		out.StateLabel = "状态未知"
+		out.StatusDetail = "Hub 在线，但 config.toml 里没有可用于管理 API 的令牌。"
+		out.LastSeenLabel = "最近连接"
+		return out
+	}
+
+	nodes, err := c.fetchNodes(token)
+	if err != nil {
+		out.State = "unknown"
+		out.StateLabel = "状态未知"
+		out.StatusDetail = "无法读取 /nodes：" + err.Error()
+		out.LastSeenLabel = "最近连接"
+		return out
+	}
+
+	rec, ok := matchNode(nodes, name, out.NodeID)
+	if !ok {
+		out.State = "offline"
+		out.StateLabel = "离线"
+		out.StatusDetail = "Hub 在线，但节点表里还没有这台机器。启动 `talon node` 后会自动登记。"
+		out.LastSeenLabel = "最近连接"
+		return out
+	}
+	out.NodeID = rec.ID
+	out.NodeName = rec.Name
+	if rec.LastSeen > 0 {
+		out.LastSeen = time.Unix(rec.LastSeen, 0).Format("2006-01-02 15:04:05")
+		out.LastSeenUnix = rec.LastSeen
+	}
+	if rec.Status == "pending" {
+		out.State = "pending"
+		out.StateLabel = "待批准"
+		out.StatusDetail = "节点已连上 Hub，等待在 Hub 上批准。"
+		out.LastSeenLabel = "最近心跳"
+		return out
+	}
+	if rec.Online {
+		out.State = "online"
+		out.StateLabel = "在线"
+		out.StatusDetail = "节点已连接，Hub 正在接收心跳。"
+		out.LastSeenLabel = "最近心跳"
+		return out
+	}
+	out.State = "offline"
+	out.StateLabel = "离线"
+	out.StatusDetail = "Hub 在线，但节点当前没有连接（最近一次连接见右侧时间）。"
+	out.LastSeenLabel = "最近连接"
+	return out
+}
+
+func matchNode(nodes []nodeRecord, name, id string) (nodeRecord, bool) {
+	if id != "" {
+		for _, n := range nodes {
+			if n.ID == id {
+				return n, true
+			}
+		}
+	}
+	for _, n := range nodes {
+		if n.Name == name {
+			return n, true
+		}
+	}
+	return nodeRecord{}, false
+}
+
+func (c *Core) fetchHealth() (healthRecord, error) {
+	var h healthRecord
+	req, err := http.NewRequest(http.MethodGet, strings.TrimRight(c.HubAPI, "/")+"/health", nil)
+	if err != nil {
+		return h, err
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return h, friendlyNetworkError(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return h, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&h); err != nil {
+		return h, err
+	}
+	return h, nil
+}
+
+func (c *Core) fetchNodes(token string) ([]nodeRecord, error) {
+	req, err := http.NewRequest(http.MethodGet, strings.TrimRight(c.HubAPI, "/")+"/nodes", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, friendlyNetworkError(err)
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return nil, fmt.Errorf("管理 API 拒绝了令牌（HTTP %d）", resp.StatusCode)
+	default:
+		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	var nodes []nodeRecord
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&nodes); err != nil {
+		return nil, err
+	}
+	return nodes, nil
+}
+
+func friendlyNetworkError(err error) error {
+	var op *net.OpError
+	if errors.As(err, &op) {
+		return fmt.Errorf("连接失败（%s）", op.Err)
+	}
+	return err
+}
+
+var connectedRe = regexp.MustCompile(`connected as (n_[0-9a-f]+)`)
+var logTimeRe = regexp.MustCompile(`^(\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2})`)
+
+func (c *Core) lastConnectionFromLogs() (string, time.Time, bool) {
+	path, _ := c.latestLogPath()
+	if path == "" {
+		return "", time.Time{}, false
+	}
+	lines, _, err := tailLines(path, 500)
+	if err != nil {
+		return "", time.Time{}, false
+	}
+	// 从后往前找第一条「连接成功」或「连接断开」的记录：谁在前谁就是当前状态。
+	for i := len(lines) - 1; i >= 0; i-- {
+		if m := connectedRe.FindStringSubmatch(lines[i]); m != nil {
+			var ts time.Time
+			if tm := logTimeRe.FindStringSubmatch(lines[i]); tm != nil {
+				ts, _ = time.ParseInLocation("2006/01/02 15:04:05", tm[1], time.Local)
+			}
+			return m[1], ts, true
+		}
+		if strings.Contains(lines[i], "connection ended") {
+			var ts time.Time
+			if tm := logTimeRe.FindStringSubmatch(lines[i]); tm != nil {
+				ts, _ = time.ParseInLocation("2006/01/02 15:04:05", tm[1], time.Local)
+			}
+			return "", ts, false
+		}
+	}
+	return "", time.Time{}, false
+}
+
+// isLocalHubURL reports whether the configured hub runs on this machine.
+// Only a loopback hub exposes the management API (and its /health endpoint)
+// to the settings window; a remote hub can only be judged by node logs.
+func isLocalHubURL(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return false
+	}
+	switch strings.ToLower(u.Hostname()) {
+	case "127.0.0.1", "localhost", "::1":
+		return true
+	}
+	return false
+}
+
+// ------------------------------------------------------------------ connection
+
+// Connection is the editable connection form.
+type Connection struct {
+	Hub        string `json:"hub"`
+	Token      string `json:"token"`
+	Name       string `json:"name"`
+	HasToken   bool   `json:"hasToken"`
+	Dedicated  bool   `json:"dedicated"`
+	Hostname   string `json:"hostname"`
+	ConfigPath string `json:"configPath"`
+}
+
+// GetConnection returns the current node settings. The frontend masks Token by
+// default and only reveals it after the user presses 显示. A pairing-issued
+// dedicated token is never sent in full: only a short mask is returned, and the
+// UI leaves it untouched (a new pairing replaces it).
+func (c *Core) GetConnection() Connection {
+	values, _ := config.Load(c.DataDir)
+	host, _ := os.Hostname()
+	token := strings.TrimSpace(values.Token)
+	dedicated := strings.HasPrefix(token, "tln_p_")
+	if dedicated {
+		token = maskToken(token)
+	}
+	return Connection{
+		Hub:        values.Hub,
+		Token:      token,
+		Name:       values.Name,
+		HasToken:   strings.TrimSpace(values.Token) != "",
+		Dedicated:  dedicated,
+		Hostname:   host,
+		ConfigPath: config.Path(c.DataDir),
+	}
+}
+
+// SaveResult is returned by SaveConnection.
+type SaveResult struct {
+	OK         bool   `json:"ok"`
+	Message    string `json:"message"`
+	ConfigPath string `json:"configPath"`
+}
+
+// SaveConnection validates and writes hub/token/name to config.toml.
+func (c *Core) SaveConnection(hub, token, name string) SaveResult {
+	hub = strings.TrimSpace(hub)
+	token = strings.TrimSpace(token)
+	name = strings.TrimSpace(name)
+	res := SaveResult{ConfigPath: config.Path(c.DataDir)}
+	if err := validateHubURL(hub); err != nil {
+		res.Message = err.Error()
+		return res
+	}
+	if name == "" {
+		name, _ = os.Hostname()
+	}
+	existing, _ := config.Load(c.DataDir)
+	// 空串或掩码 = 「不动令牌」。配对得到的 tln_p_ 在界面上只显示前 10 位 + …，
+	// 用户改 Hub / 名字时输入框里留的就是那串掩码；照原样写回会把真令牌毁掉，
+	// 重启后节点直接认证失败。所以这里一律沿用已有值，只有真填了新值才覆盖。
+	effective, ok := resolveTokenValue(token, existing.Token)
+	if !ok {
+		res.Message = "令牌不能为空，且这台机器上还没有已保存的令牌。"
+		return res
+	}
+	if err := config.SaveNode(c.DataDir, config.Values{
+		Hub: hub, Token: effective, Name: name, StartMinimized: existing.StartMinimized,
+		BrowserExecutable: existing.BrowserExecutable,
+		BrowserRuntime:    existing.BrowserRuntime,
+	}); err != nil {
+		res.Message = "写入 config.toml 失败：" + err.Error()
+		return res
+	}
+	res.OK = true
+	// 待配置的节点会轮询 config.toml 并自动开始连接；已连接的节点当前不会热
+	// 重连，所以提示仍然保留「重启」这一半。
+	const saved = "未配置的节点会自动读取并连接；已连接的节点需重启 `talon node` 后生效。"
+	if effective != token {
+		res.Message = "已保存到 config.toml（令牌沿用原有值）。" + saved
+	} else {
+		res.Message = "已保存到 config.toml。" + saved
+	}
+	return res
+}
+
+// TestResult is returned by TestConnection.
+type TestResult struct {
+	OK        bool   `json:"ok"`
+	Message   string `json:"message"`
+	LatencyMS int64  `json:"latencyMs"`
+}
+
+// TestConnection performs a real WebSocket handshake with the node token. It
+// deliberately does not send a hello frame: that would register a second
+// node record and briefly kick the running node with the same name.
+func (c *Core) TestConnection(hub, token string) TestResult {
+	hub = strings.TrimSpace(hub)
+	token = strings.TrimSpace(token)
+	if err := validateHubURL(hub); err != nil {
+		return TestResult{Message: err.Error()}
+	}
+	// 与 SaveConnection 同一套规则：留空或掩码 = 用配置里已存的令牌，
+	// 这样配对令牌的机器也能在不重新输入令牌的前提下测试新 Hub 地址。
+	values, _ := config.Load(c.DataDir)
+	effective, ok := resolveTokenValue(token, values.Token)
+	if !ok {
+		return TestResult{Message: "令牌不能为空，且这台机器上还没有已保存的令牌。"}
+	}
+	token = effective
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	dialer := websocket.Dialer{HandshakeTimeout: 8 * time.Second}
+	header := http.Header{}
+	header.Set("Authorization", "Bearer "+token)
+	start := time.Now()
+	conn, resp, err := dialer.DialContext(ctx, hub, header)
+	latency := time.Since(start).Milliseconds()
+	if err != nil {
+		if resp != nil {
+			switch resp.StatusCode {
+			case http.StatusUnauthorized, http.StatusForbidden:
+				return TestResult{LatencyMS: latency, Message: fmt.Sprintf("Hub 拒绝了令牌（HTTP %d）。", resp.StatusCode)}
+			}
+			return TestResult{LatencyMS: latency, Message: fmt.Sprintf("Hub 返回 HTTP %d。", resp.StatusCode)}
+		}
+		return TestResult{LatencyMS: latency, Message: "连接失败：" + err.Error()}
+	}
+	_ = conn.Close()
+	return TestResult{OK: true, LatencyMS: latency, Message: fmt.Sprintf("握手成功（%d ms），令牌有效。", latency)}
+}
+
+func validateHubURL(raw string) error {
+	if raw == "" {
+		return fmt.Errorf("Hub 地址不能为空。")
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("Hub 地址格式不对：%v", err)
+	}
+	if u.Scheme != "ws" && u.Scheme != "wss" {
+		return fmt.Errorf("Hub 地址必须以 ws:// 或 wss:// 开头。")
+	}
+	if u.Host == "" {
+		return fmt.Errorf("Hub 地址缺少主机名。")
+	}
+	return nil
+}
+
+// ------------------------------------------------------------------ pairing
+
+// PairResult is returned by PairWithCode. TokenTip is a short prefix of the
+// dedicated token (for display only); the complete token never leaves the
+// backend.
+type PairResult struct {
+	OK       bool   `json:"ok"`
+	Message  string `json:"message"`
+	NodeID   string `json:"nodeId,omitempty"`
+	TokenTip string `json:"tokenTip,omitempty"` // e.g. "tln_p_ab12…"
+}
+
+var pairCodeRe = regexp.MustCompile(`^[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}$`)
+
+const pairTokenWait = 20 * time.Second
+
+// PairWithCode stores a one-time pair code, restarts this machine's node with
+// `--pair`, and waits for the node to persist the dedicated `tln_p_` token the
+// hub issues in its welcome frame.
+//
+// The pair code is never logged. On every post-write exit path it is removed
+// from config.toml again so a failed attempt cannot leave a stale credential
+// behind; the previous token is preserved unless the node itself replaces it.
+func (c *Core) PairWithCode(hub, code, name string) PairResult {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	hub = strings.TrimSpace(hub)
+	code = strings.ToUpper(strings.TrimSpace(code))
+	name = strings.TrimSpace(name)
+	res := PairResult{}
+	if err := validateHubURL(hub); err != nil {
+		res.Message = err.Error()
+		return res
+	}
+	if !pairCodeRe.MatchString(code) {
+		res.Message = "配对码格式应为 XXXX-XXXX（8 位十六进制）。"
+		return res
+	}
+	if name == "" {
+		name, _ = os.Hostname()
+	}
+	exe, err := c.nodeExecutable()
+	if err != nil {
+		res.Message = "找不到 talon.exe：" + err.Error()
+		return res
+	}
+	if _, err := os.Stat(exe); err != nil {
+		res.Message = "找不到 talon.exe：" + err.Error()
+		return res
+	}
+
+	existing, _ := config.Load(c.DataDir)
+	// Keep the old token: the node needs it only if pairing fails; on success
+	// the welcome frame overwrites it with the dedicated token.
+	if err := config.SaveNode(c.DataDir, config.Values{
+		Hub: hub, Token: existing.Token, Name: name, PairCode: code,
+		StartMinimized:    existing.StartMinimized,
+		BrowserExecutable: existing.BrowserExecutable,
+		BrowserRuntime:    existing.BrowserRuntime,
+	}); err != nil {
+		res.Message = "写入 config.toml 失败：" + err.Error()
+		return res
+	}
+	started := time.Now()
+	restarted, restartErr := platformRestartNodeWithPair(exe, c.DataDir, code)
+	if !restarted {
+		c.clearPairCode()
+		res.Message = "启动节点失败"
+		if restartErr != nil {
+			res.Message += "：" + restartErr.Error()
+		} else {
+			res.Message += "。"
+		}
+		return res
+	}
+
+	deadline := time.Now().Add(pairTokenWait)
+	for time.Now().Before(deadline) {
+		if v, err := config.Load(c.DataDir); err == nil && strings.HasPrefix(strings.TrimSpace(v.Token), "tln_p_") {
+			token := strings.TrimSpace(v.Token)
+			c.clearPairCode()
+			res.OK = true
+			res.Message = "配对成功，已换发本机专属令牌。"
+			res.TokenTip = maskToken(token)
+			if id, ts, _ := c.lastConnectionFromLogs(); id != "" && !ts.IsZero() && !ts.Before(started.Add(-2*time.Second)) {
+				res.NodeID = id
+			}
+			return res
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+
+	c.clearPairCode()
+	res.Message = "配对超时：20 秒内没有换发本机专属令牌。请确认配对码未过期、Hub 地址正确，并查看节点日志。"
+	return res
+}
+
+// clearPairCode removes pair_code while preserving hub/token/name. Load errors
+// are ignored on purpose: a failed cleanup must not mask the pairing result.
+func (c *Core) clearPairCode() {
+	v, err := config.Load(c.DataDir)
+	if err != nil || v.PairCode == "" {
+		return
+	}
+	v.PairCode = ""
+	_ = config.SaveNode(c.DataDir, v)
+}
+
+// maskToken returns at most the first ten characters plus an ellipsis.
+func maskToken(token string) string {
+	if len(token) <= 10 {
+		return token
+	}
+	return token[:10] + "…"
+}
+
+// isMaskedToken reports whether the value is the display mask produced by
+// maskToken (or a hand-typed stand-in), not a real token. Real tokens are
+// tln_/tln_p_ plus base64url characters — they never contain U+2026 or "..." .
+func isMaskedToken(value string) bool {
+	return strings.Contains(value, "…") || strings.Contains(value, "...")
+}
+
+// resolveTokenValue decides which token to actually use for a save/test call.
+// An empty value or a display mask means "keep what's already in config.toml";
+// anything else is a real new token and wins. The second return is false when
+// there is nothing to fall back to.
+func resolveTokenValue(input, existing string) (string, bool) {
+	input = strings.TrimSpace(input)
+	if input != "" && !isMaskedToken(input) {
+		return input, true
+	}
+	existing = strings.TrimSpace(existing)
+	if existing == "" {
+		return "", false
+	}
+	return existing, true
+}
+
+// ------------------------------------------------------------------ capabilities
+
+// Capability is one read-only capability row.
+type Capability struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Platform    string `json:"platform"`
+}
+
+var capDescriptions = map[string]string{
+	"sys.info":        "采集 CPU、内存、磁盘、网卡和进程 Top 等系统信息。",
+	"shell.exec":      "在本机执行 PowerShell 命令，并回传 stdout / stderr。",
+	"fs.list":         "列出指定目录下的文件与子目录。",
+	"fs.read":         "读取指定文件的原始内容。",
+	"fs.write":        "写入、创建或覆盖文件（高危，请只在可信 Hub 上使用）。",
+	"screen.snapshot": "截取当前桌面并返回 PNG（需要可用的桌面会话）。",
+	"computer.act":    "注入鼠标点击、键盘输入、滚轮和拖拽（需要未锁屏的交互桌面）。",
+}
+
+// GetCapabilities reports exactly what executor.Caps() implements.
+func (c *Core) GetCapabilities() []Capability {
+	caps := executor.Caps()
+	sort.Strings(caps)
+	out := make([]Capability, 0, len(caps))
+	for _, name := range caps {
+		desc, ok := capDescriptions[name]
+		if !ok {
+			desc = "本构建实现了该能力。"
+		}
+		platform := "通用"
+		if strings.HasPrefix(name, "screen.") || name == "computer.act" {
+			platform = "Windows"
+		}
+		out = append(out, Capability{Name: name, Description: desc, Platform: platform})
+	}
+	return out
+}
+
+// ------------------------------------------------------------------ startup
+
+// StartupInfo backs the 启动 page.
+type StartupInfo struct {
+	Supported          bool   `json:"supported"`
+	AutostartEnabled   bool   `json:"autostartEnabled"`
+	AutostartMatches   bool   `json:"autostartMatches"`
+	AutostartCommand   string `json:"autostartCommand"`
+	ExpectedCommand    string `json:"expectedCommand"`
+	Mechanism          string `json:"mechanism"`
+	MechanismLabel     string `json:"mechanismLabel"`
+	Detected           string `json:"detected"`
+	StartMinimized     bool   `json:"startMinimized"`
+	RegistryPath       string `json:"registryPath"`
+	NodeExe            string `json:"nodeExe"`
+	Message            string `json:"message"`
+	SettingsFile       string `json:"settingsFile"`
+	AutostartValueName string `json:"autostartValueName"`
+}
+
+// GetStartup reads the platform autostart state and the UI preference file.
+// Supported is decided entirely by the platform implementation: Linux probes
+// every mechanism it knows about, Windows uses the Run key.
+func (c *Core) GetStartup() StartupInfo {
+	expected, nodeExe, expectedErr := c.autostartCommand()
+	info := c.platformAutostartStatus(expected)
+	info.ExpectedCommand = expected
+	info.NodeExe = nodeExe
+	info.RegistryPath = `HKCU\` + RegistryRunPath
+	info.SettingsFile = config.Path(c.DataDir)
+	info.AutostartValueName = AutostartValue
+	values, _ := config.Load(c.DataDir)
+	info.StartMinimized = values.StartMinimized
+	if expectedErr != nil {
+		info.Supported = false
+		info.Message = expectedErr.Error()
+	}
+	return info
+}
+
+// SetAutostart writes or deletes the platform autostart entry.
+func (c *Core) SetAutostart(enabled bool) StartupInfo {
+	info := c.GetStartup()
+	if !info.Supported {
+		return info
+	}
+	if err := c.platformSetAutostart(enabled, info.ExpectedCommand); err != nil {
+		info.Message = err.Error()
+		return info
+	}
+	info = c.GetStartup()
+	if enabled {
+		if info.AutostartEnabled && info.AutostartMatches {
+			msg := "已写入开机自启（" + info.MechanismLabel + "）。"
+			if info.Mechanism == "windows-run" {
+				msg = "已写入开机自启（HKCU Run\\TalonNode）。"
+			}
+			if info.Message != "" {
+				msg += " " + info.Message
+			}
+			info.Message = msg
+		}
+	} else {
+		if !info.AutostartEnabled {
+			info.Message = "已删除开机自启项。"
+		}
+	}
+	return info
+}
+
+// SetStartMinimized stores start_minimized in config.toml. `talon node` reads
+// it at startup and minimises its console window; the HKCU Run command itself
+// stays exactly as required by the task.
+func (c *Core) SetStartMinimized(enabled bool) StartupInfo {
+	values, _ := config.Load(c.DataDir)
+	if strings.TrimSpace(values.Hub) == "" || strings.TrimSpace(values.Token) == "" {
+		info := c.GetStartup()
+		info.Message = "请先在「连接」页填写 Hub 地址和令牌，再设置启动选项。"
+		return info
+	}
+	values.StartMinimized = enabled
+	if err := config.SaveNode(c.DataDir, values); err != nil {
+		info := c.GetStartup()
+		info.Message = "保存设置失败：" + err.Error()
+		return info
+	}
+	info := c.GetStartup()
+	if enabled {
+		info.Message = "已保存：登录启动节点时最小化控制台窗口。"
+	} else {
+		info.Message = "已保存：登录启动节点时正常显示控制台。"
+	}
+	return info
+}
+
+func (c *Core) autostartCommand() (string, string, error) {
+	exe := c.NodeExe
+	if exe == "" {
+		self, err := os.Executable()
+		if err != nil {
+			return "", "", fmt.Errorf("无法定位程序目录：%v", err)
+		}
+		dir := filepath.Dir(self)
+		// Windows ships talon.exe; Linux and the other Unix builds use talon.
+		nodeName := "talon.exe"
+		if runtime.GOOS != "windows" {
+			nodeName = "talon"
+		}
+		candidate := filepath.Join(dir, nodeName)
+		if _, err := os.Stat(candidate); err == nil {
+			exe = candidate
+		} else if strings.EqualFold(filepath.Base(self), nodeName) {
+			exe = self
+		} else {
+			return "", "", fmt.Errorf("同目录下找不到 %s，无法生成开机自启命令。", nodeName)
+		}
+	}
+	abs, err := filepath.Abs(exe)
+	if err != nil {
+		return "", "", err
+	}
+	cmd := quoteArg(abs) + ` node --data-dir ` + quoteArg(c.DataDir)
+	return cmd, abs, nil
+}
+
+func quoteArg(s string) string {
+	return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
+}
+
+// ------------------------------------------------------------------ version
+
+// VersionInfo backs the 更新 page header.
+type VersionInfo struct {
+	Current  string `json:"current"`
+	Protocol int    `json:"protocol"`
+	OS       string `json:"os"`
+	Arch     string `json:"arch"`
+	ExePath  string `json:"exePath"`
+	DataDir  string `json:"dataDir"`
+}
+
+// GetVersion returns build identity without touching the network.
+func (c *Core) GetVersion() VersionInfo {
+	exe, _ := os.Executable()
+	return VersionInfo{
+		Current:  protocol.Version,
+		Protocol: protocol.Protocol,
+		OS:       runtime.GOOS,
+		Arch:     runtime.GOARCH,
+		ExePath:  exe,
+		DataDir:  c.DataDir,
+	}
+}
+
+// ------------------------------------------------------------------ logs
+
+// LogInfo backs the 日志 page.
+type LogInfo struct {
+	File      string   `json:"file"`
+	Path      string   `json:"path"`
+	Dir       string   `json:"dir"`
+	Size      int64    `json:"size"`
+	Lines     []string `json:"lines"`
+	Truncated bool     `json:"truncated"`
+	Message   string   `json:"message"`
+}
+
+// GetLogs returns the last 200 lines of the newest file under <data-dir>/logs.
+func (c *Core) GetLogs() LogInfo {
+	dir := filepath.Join(c.DataDir, "logs")
+	info := LogInfo{Dir: dir, Lines: []string{}}
+	path, err := c.latestLogPath()
+	if err != nil || path == "" {
+		info.Message = "还没有日志文件（" + dir + "）。启动节点后这里会自动出现。"
+		return info
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		info.Message = "读取日志失败：" + err.Error()
+		return info
+	}
+	lines, truncated, err := tailLines(path, 200)
+	if err != nil {
+		info.Message = "读取日志失败：" + err.Error()
+		return info
+	}
+	info.File = filepath.Base(path)
+	info.Path = path
+	info.Size = st.Size()
+	info.Lines = lines
+	info.Truncated = truncated
+	if len(lines) == 0 {
+		info.Message = "日志文件是空的。"
+	}
+	return info
+}
+
+func (c *Core) latestLogPath() (string, error) {
+	dir := filepath.Join(c.DataDir, "logs")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", err
+	}
+	var best string
+	var bestTime time.Time
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(strings.ToLower(e.Name()), ".log") {
+			continue
+		}
+		fi, err := e.Info()
+		if err != nil {
+			continue
+		}
+		if best == "" || fi.ModTime().After(bestTime) {
+			best = filepath.Join(dir, e.Name())
+			bestTime = fi.ModTime()
+		}
+	}
+	return best, nil
+}
+
+// tailLines reads at most 512 KiB from the end of path and returns up to n
+// complete lines. UTF-8 is repaired so a mid-character cut cannot break the UI.
+func tailLines(path string, n int) ([]string, bool, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, false, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, false, err
+	}
+	const maxTail = 512 << 10
+	size := st.Size()
+	start := int64(0)
+	if size > maxTail {
+		start = size - maxTail
+	}
+	if _, err := f.Seek(start, io.SeekStart); err != nil {
+		return nil, false, err
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxTail+1))
+	if err != nil {
+		return nil, false, err
+	}
+	truncated := start > 0
+	text := strings.ToValidUTF8(string(data), "\uFFFD")
+	if start > 0 {
+		// Drop the partial first line.
+		if i := strings.IndexByte(text, '\n'); i >= 0 {
+			text = text[i+1:]
+		}
+	}
+	text = strings.TrimRight(text, "\r\n")
+	var lines []string
+	if text != "" {
+		lines = strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	}
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+		truncated = true
+	}
+	return lines, truncated, nil
+}
+
+// ActionResult is a small envelope for file-manager actions.
+type ActionResult struct {
+	OK      bool   `json:"ok"`
+	Message string `json:"message"`
+}
+
+// OpenLogFolder opens Explorer with the newest log selected.
+func (c *Core) OpenLogFolder() ActionResult {
+	path, _ := c.latestLogPath()
+	target := filepath.Join(c.DataDir, "logs")
+	if path != "" {
+		target = path
+	}
+	if err := platformOpenPath(target, path != ""); err != nil {
+		return ActionResult{Message: err.Error()}
+	}
+	return ActionResult{OK: true, Message: "已打开日志位置。"}
+}
+
+// OpenDataFolder opens the data directory.
+func (c *Core) OpenDataFolder() ActionResult {
+	if err := platformOpenPath(c.DataDir, false); err != nil {
+		return ActionResult{Message: err.Error()}
+	}
+	return ActionResult{OK: true, Message: "已打开数据目录。"}
+}
+
+// ------------------------------------------------------------------ helpers
+
+// ReadLimit is used by tests and keeps the HTTP decoders bounded.
+const ReadLimit = 8 << 20
+
+// FormatBytes is used by the log page.
+func FormatBytes(n int64) string {
+	switch {
+	case n >= 1<<20:
+		return strconv.FormatFloat(float64(n)/(1<<20), 'f', 1, 64) + " MB"
+	case n >= 1<<10:
+		return strconv.FormatFloat(float64(n)/(1<<10), 'f', 1, 64) + " KB"
+	default:
+		return strconv.FormatInt(n, 10) + " B"
+	}
+}

@@ -1,0 +1,1065 @@
+<template>
+	<view class="page-body">
+		<view class="page-head">
+			<view class="page-head-text">
+				<text class="page-title">配置</text>
+				<text class="page-sub">Hub 端口、令牌与防护参数</text>
+			</view>
+			<view :class="['btn', 'btn-ghost', loading ? 'btn-disabled' : '']" hover-class="btn-hover" @click="load">
+				<text class="btn-text">{{ loading ? '读取中…' : '刷新' }}</text>
+			</view>
+		</view>
+
+		<view v-if="error" class="result result-error">
+			<text class="result-title">读取失败</text>
+			<text class="result-msg">{{ error }}</text>
+		</view>
+
+		<view v-if="info.message" class="result result-warn">
+			<text class="result-title">配置提示</text>
+			<text class="result-msg">{{ info.message }}</text>
+		</view>
+
+		<view class="card">
+			<view class="card-head-row">
+				<view class="card-head-text">
+					<text class="card-title">令牌</text>
+					<text class="card-sub">节点用这枚令牌连接 Hub</text>
+				</view>
+				<view :class="['badge', info.tokenConfigured ? 'badge-ok' : 'badge-warn']">
+					<text class="badge-text">{{ info.tokenConfigured ? '已配置' : '未配置' }}</text>
+				</view>
+			</view>
+
+			<view class="kv">
+				<text class="label">当前令牌</text>
+				<text :class="['value', tokenRevealed ? 'mono' : 'value-dim']">{{ tokenText }}</text>
+			</view>
+			<view class="kv kv-last">
+				<text class="label">说明</text>
+				<text class="value value-dim">默认只显示掩码；重置后新令牌只展示一次。</text>
+			</view>
+
+			<view class="btn-row">
+				<view v-if="info.tokenConfigured" :class="['btn', 'btn-ghost', tokenRevealed || tokenConfirm ? 'btn-disabled' : '']" hover-class="btn-hover" @click="askReveal">
+					<text class="btn-text">{{ tokenRevealed ? '已显示' : '显示' }}</text>
+				</view>
+				<view v-if="tokenRevealed" class="btn btn-gap" hover-class="btn-hover" @click="hideToken">
+					<text class="btn-text">隐藏</text>
+				</view>
+				<view :class="['btn', 'btn-danger', resetConfirm ? 'btn-disabled' : '', tokenRevealed || tokenConfirm ? 'btn-gap' : '']" hover-class="btn-hover" @click="askReset">
+					<text class="btn-text btn-text-danger">重置令牌</text>
+				</view>
+			</view>
+
+			<view v-if="tokenConfirm" class="result result-warn mt-10">
+				<text class="result-title">确认显示令牌？</text>
+				<text class="result-msg">令牌会以明文出现在窗口里，确认周围没有旁观者。</text>
+				<view class="btn-row">
+					<view class="btn" hover-class="btn-hover" @click="cancelReveal">
+						<text class="btn-text">取消</text>
+					</view>
+					<view class="btn btn-primary btn-gap" hover-class="btn-hover" @click="confirmReveal">
+						<text class="btn-text btn-text-dark">确认显示</text>
+					</view>
+				</view>
+			</view>
+
+			<view v-if="resetConfirm" class="result result-warn mt-10">
+				<text class="result-title">确认重置令牌？</text>
+				<text class="result-msg">重置后所有节点都要换成新令牌，在线节点会被断开。</text>
+				<view class="btn-row">
+					<view class="btn" hover-class="btn-hover" @click="cancelReset">
+						<text class="btn-text">取消</text>
+					</view>
+					<view class="btn btn-danger btn-gap" hover-class="btn-hover" @click="confirmReset">
+						<text class="btn-text btn-text-danger">{{ resetting ? '重置中…' : '确认重置' }}</text>
+					</view>
+				</view>
+			</view>
+
+			<view v-if="resetResult.title" :class="['result', resetResult.ok ? 'result-ok' : 'result-error', 'mt-10']">
+				<text class="result-title">{{ resetResult.title }}</text>
+				<text class="result-msg">{{ resetResult.message }}</text>
+				<view v-if="resetResult.token" class="new-token">
+					<text class="new-token-label">新令牌（只显示一次）</text>
+					<text class="new-token-value mono">{{ resetResult.token }}</text>
+				</view>
+				<view v-if="resetResult.token" class="btn-row">
+					<view class="btn btn-ghost" hover-class="btn-hover" @click="dismissReset">
+						<text class="btn-text">我已保存，隐藏</text>
+					</view>
+				</view>
+			</view>
+		</view>
+
+		<view class="card">
+			<text class="card-title">网络与路径</text>
+			<view class="kv">
+				<text class="label">端口</text>
+				<view class="value-row">
+					<text class="value mono">{{ val(info.port) }}</text>
+					<view class="badge badge-idle readonly-badge">
+						<text class="badge-text">只读</text>
+					</view>
+				</view>
+			</view>
+			<view class="kv">
+				<text class="label">监听地址</text>
+				<text class="value mono">{{ val(info.baseUrl) }}</text>
+			</view>
+			<view class="kv">
+				<text class="label">公开地址</text>
+				<text class="value mono">{{ publicUrlText }}</text>
+			</view>
+			<view class="kv">
+				<text class="label">状态</text>
+				<view class="value-row">
+					<view :class="['badge', info.running ? 'badge-ok' : 'badge-idle']">
+						<text class="badge-text">{{ val(info.stateLabel) }}</text>
+					</view>
+				</view>
+			</view>
+			<view class="kv">
+				<text class="label">配置文件</text>
+				<text class="value mono">{{ val(info.configPath) }}</text>
+			</view>
+			<view class="kv kv-last">
+				<text class="label">来源</text>
+				<text class="value">{{ val(info.source) }}</text>
+			</view>
+		</view>
+
+		<view class="card">
+			<text class="card-title">防护参数</text>
+			<text class="card-sub">改完后保存到 config.toml；阈值、窗口、封禁时长需重启 Hub 生效。</text>
+
+			<view class="field">
+				<text class="field-label">失败阈值</text>
+				<input class="input" type="number" :value="threshold" placeholder="5" placeholder-style="color:#6B6B73" @input="onThresholdInput" />
+				<text class="field-hint">连续失败多少次后拒绝，正整数。</text>
+			</view>
+
+			<view class="field">
+				<text class="field-label">失败窗口</text>
+				<input class="input" :value="failWindow" placeholder="5m" placeholder-style="color:#6B6B73" @input="onFailWindowInput" />
+				<text class="field-hint">统计窗口，例如 5m、1h。</text>
+			</view>
+
+			<view class="field">
+				<text class="field-label">封禁时长</text>
+				<input class="input" :value="lockout" placeholder="15m" placeholder-style="color:#6B6B73" @input="onLockoutInput" />
+				<text class="field-hint">触发阈值后封禁多久，例如 15m、1h。</text>
+			</view>
+
+			<view class="field">
+				<text class="field-label">可信代理</text>
+				<input class="input mono" :value="proxies" placeholder="127.0.0.1, 10.0.0.0/8" placeholder-style="color:#6B6B73" @input="onProxiesInput" />
+				<text class="field-hint">逗号分隔；留空表示清空可信代理列表。</text>
+			</view>
+		</view>
+
+		<view class="card">
+			<view class="save-bar">
+				<view class="save-meta">
+					<text class="save-time">上次保存：{{ lastSavedLabel }}</text>
+					<text class="save-hint">端口只读，改端口要改 `--port` 并重启 Hub。</text>
+				</view>
+				<view class="save-actions">
+					<view class="btn btn-ghost" hover-class="btn-hover" @click="undo">
+						<text class="btn-text">撤销</text>
+					</view>
+					<view :class="['btn', 'btn-primary', 'btn-gap', saving ? 'btn-disabled' : '']" hover-class="btn-hover" @click="save">
+						<text class="btn-text btn-text-dark">{{ saving ? '保存中…' : '保存' }}</text>
+					</view>
+				</view>
+			</view>
+
+			<view v-if="saveResult.title" :class="['result', saveResult.ok ? 'result-ok' : 'result-error', 'mt-10']">
+				<text class="result-title">{{ saveResult.title }}</text>
+				<text class="result-msg">{{ saveResult.message }}</text>
+			</view>
+		</view>
+
+		<view class="card">
+			<view class="card-head-row">
+				<view class="card-head-text">
+					<text class="card-title">本机浏览器</text>
+					<text class="card-sub">Hub 内置 local 节点执行 browser.cdp / browser.ensure 时使用的浏览器运行时</text>
+				</view>
+				<view class="browser-head-actions">
+					<view :class="['badge', browserBadgeTone]">
+						<text class="badge-text">{{ browserBadgeLabel }}</text>
+					</view>
+					<view :class="['btn', 'btn-ghost', 'browser-head-refresh', browserBusyAny ? 'btn-disabled' : '']" hover-class="btn-hover" @click="loadBrowser">
+						<text class="btn-text browser-head-refresh-text">{{ browserLoading ? '刷新中…' : '刷新' }}</text>
+					</view>
+				</view>
+			</view>
+
+			<view v-if="browserError" class="result result-error">
+				<text class="result-title">读取失败</text>
+				<text class="result-msg">{{ browserError }}</text>
+			</view>
+
+			<view v-if="browserNotice.message" :class="['result', browserNoticeTone]">
+				<text class="result-title">{{ browserNotice.title }}</text>
+				<text class="result-msg">{{ browserNotice.message }}</text>
+			</view>
+
+			<view class="kv kv-last">
+				<text class="label">当前使用</text>
+				<text class="value mono">{{ currentBrowserPath }}</text>
+			</view>
+			<text v-if="browserInfo.message" :class="['field-hint', 'browser-message', browserMessageTone]">{{ browserInfo.message }}</text>
+
+			<view class="field browser-field">
+				<text class="field-label">浏览器运行时</text>
+				<view class="browser-runtime-list">
+					<view v-for="opt in browserRuntimeOptions" :key="opt.runtime" :class="['browser-runtime-item', isBrowserRuntimeSelected(opt.runtime) ? 'browser-runtime-active' : '']" hover-class="browser-runtime-hover" @click="selectBrowserRuntime(opt.runtime)">
+						<view :class="['radio-dot', isBrowserRuntimeSelected(opt.runtime) ? 'radio-dot-on' : '']">
+							<view v-if="isBrowserRuntimeSelected(opt.runtime)" class="radio-dot-fill"></view>
+						</view>
+						<view class="browser-runtime-text">
+							<text class="browser-runtime-title">{{ opt.title }}</text>
+							<text class="browser-runtime-desc">{{ opt.desc }}</text>
+						</view>
+						<text :class="['browser-runtime-status', opt.tone]">{{ opt.status }}</text>
+					</view>
+				</view>
+				<text class="field-hint">自动探测 / Chromium / Playwright；点击后立即保存到 config.toml，自动探测对应空串。</text>
+			</view>
+
+			<view class="field browser-field">
+				<text class="field-label">CDP profile 目录（可选）</text>
+				<view class="input-row">
+					<input class="input input-grow" :value="browserProfileDir" :disabled="browserBusyAny" placeholder="例如 C:\Projects\talon\tmp" placeholder-style="color:#6B6B73" @input="onBrowserProfileDirInput" />
+					<view :class="['mini-btn', browserBusyAny ? 'btn-disabled' : '']" hover-class="btn-hover" @click="saveProfileDir">
+						<text class="mini-btn-text">{{ browserBusy === 'profile' ? '保存中…' : '保存' }}</text>
+					</view>
+					<view :class="['mini-btn', browserBusyAny ? 'btn-disabled' : '']" hover-class="btn-hover" @click="clearProfileDir">
+						<text class="mini-btn-text">{{ browserBusy === 'profile-clear' ? '清除中…' : '清除' }}</text>
+					</view>
+				</view>
+				<text class="field-hint">留空自动选择；某些机器上 Chromium 需要指定到可写位置。不可写的目录会被拒绝并原样显示原因。</text>
+			</view>
+
+			<view class="field browser-field">
+				<text class="field-label">下载代理（可选）</text>
+				<view class="input-row">
+					<input class="input input-grow" :value="browserProxy" :disabled="browserBusyAny" placeholder="http://127.0.0.1:7897" placeholder-style="color:#6B6B73" @input="onBrowserProxyInput" />
+					<view :class="['mini-btn', browserBusyAny ? 'btn-disabled' : '']" hover-class="btn-hover" @click="saveProxy">
+						<text class="mini-btn-text">{{ browserBusy === 'proxy' ? '保存中…' : '保存' }}</text>
+					</view>
+					<view :class="['mini-btn', browserBusyAny ? 'btn-disabled' : '']" hover-class="btn-hover" @click="clearProxy">
+						<text class="mini-btn-text">{{ browserBusy === 'proxy-clear' ? '清除中…' : '清除' }}</text>
+					</view>
+				</view>
+				<text class="field-hint">国内网络下载 Chrome for Testing / Playwright 需要代理；留空则读环境变量 HTTPS_PROXY。</text>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script>
+	import { callHost, errorText, textOr } from '../lib/host'
+
+	export default {
+		data() {
+			return {
+				info: {},
+				loading: true,
+				saving: false,
+				resetting: false,
+				threshold: '',
+				failWindow: '',
+				lockout: '',
+				proxies: '',
+				browserInfo: {},
+				browserProfileDir: '',
+				browserProxy: '',
+				browserLoading: false,
+				browserBusy: '',
+				browserError: '',
+				browserNotice: {
+					tone: '',
+					title: '',
+					message: ''
+				},
+				snapshot: {
+					threshold: '',
+					failWindow: '',
+					lockout: '',
+					proxies: ''
+				},
+				lastSavedLabel: '—',
+				tokenRevealed: false,
+				tokenConfirm: false,
+				resetConfirm: false,
+				resetResult: {
+					ok: false,
+					title: '',
+					message: '',
+					token: ''
+				},
+				saveResult: {
+					ok: false,
+					title: '',
+					message: ''
+				},
+				error: ''
+			}
+		},
+		computed: {
+			tokenText() {
+				if (!this.info.tokenConfigured) {
+					return '未配置'
+				}
+				if (this.tokenRevealed) {
+					return textOr(this.info.token, '—')
+				}
+				return textOr(this.info.tokenMask, '—')
+			},
+			publicUrlText() {
+				return textOr(this.info.publicUrl, '—')
+			},
+			browserBusyAny() {
+				return this.browserLoading || this.browserBusy !== ''
+			},
+			browserNoticeTone() {
+				return this.browserNotice && this.browserNotice.tone === 'ok' ? 'result-ok' : 'result-error'
+			},
+			browserBadgeLabel() {
+				const info = this.browserInfo || {}
+				if (textOr(info.executable, '') !== '') {
+					return '手动指定'
+				}
+				const runtime = textOr(info.runtime, '')
+				if (runtime === 'chromium') {
+					return 'Chromium'
+				}
+				if (runtime === 'playwright') {
+					return 'Playwright'
+				}
+				return '自动探测'
+			},
+			browserBadgeTone() {
+				const info = this.browserInfo || {}
+				if (textOr(info.executable, '') !== '') {
+					const message = textOr(info.message, '')
+					return message.indexOf('不可用') >= 0 || message.indexOf('是一个目录') >= 0 ? 'badge-warn' : 'badge-ok'
+				}
+				const runtime = textOr(info.runtime, '')
+				if (runtime === 'chromium') {
+					return info.chromiumInstalled ? 'badge-ok' : 'badge-warn'
+				}
+				if (runtime === 'playwright') {
+					return info.playwrightInstalled ? 'badge-ok' : 'badge-warn'
+				}
+				if (runtime !== '') {
+					return 'badge-warn'
+				}
+				return textOr(info.autoPath, '') !== '' ? 'badge-ok' : 'badge-idle'
+			},
+			currentBrowserPath() {
+				const info = this.browserInfo || {}
+				const executable = textOr(info.executable, '')
+				if (executable !== '') {
+					return executable
+				}
+				const runtime = textOr(info.runtime, '')
+				if (runtime === 'chromium') {
+					return textOr(info.chromiumPath, '未安装')
+				}
+				if (runtime === 'playwright') {
+					return textOr(info.playwrightPath, '未安装')
+				}
+				return textOr(info.autoPath, '未发现浏览器')
+			},
+			browserMessageTone() {
+				const message = textOr(this.browserInfo.message, '')
+				if (
+					message.indexOf('失败') >= 0 ||
+					message.indexOf('不可用') >= 0 ||
+					message.indexOf('是一个目录') >= 0 ||
+					message.indexOf('非法') >= 0 ||
+					message.indexOf('没有探测到') >= 0 ||
+					message.indexOf('还没下载') >= 0 ||
+					message.indexOf('还没安装') >= 0
+				) {
+					return 'browser-warn'
+				}
+				return ''
+			},
+			browserRuntimeOptions() {
+				const info = this.browserInfo || {}
+				const autoPath = textOr(info.autoPath, '')
+				const chromiumInstalled = !!(info && info.chromiumInstalled)
+				const playwrightInstalled = !!(info && info.playwrightInstalled)
+				return [
+					{
+						runtime: '',
+						title: '自动探测',
+						desc: '用系统已装的 Edge / Chrome / Chromium',
+						status: autoPath === '' ? '未发现浏览器' : autoPath,
+						tone: autoPath === '' ? 'browser-runtime-idle' : 'browser-runtime-ok'
+					},
+					{
+						runtime: 'chromium',
+						title: 'Chromium',
+						desc: 'Chrome for Testing 完整版',
+						status: chromiumInstalled ? textOr(info.chromiumVersion, '已安装') : '未安装',
+						tone: chromiumInstalled ? 'browser-runtime-ok' : 'browser-runtime-idle'
+					},
+					{
+						runtime: 'playwright',
+						title: 'Playwright',
+						desc: 'Playwright 自己的 chromium',
+						status: playwrightInstalled ? textOr(info.playwrightVersion, '已安装') : '未安装',
+						tone: playwrightInstalled ? 'browser-runtime-ok' : 'browser-runtime-idle'
+					}
+				]
+			}
+		},
+		mounted() {
+			this.load()
+			this.loadBrowser()
+		},
+		methods: {
+			val(value) {
+				return textOr(value, '—')
+			},
+			async load() {
+				this.loading = true
+				this.error = ''
+				try {
+					const r = await callHost('GetHubConfig')
+					const data = r || {}
+					this.info = data
+					this.threshold = data.failThreshold ? String(data.failThreshold) : ''
+					this.failWindow = data.failWindow || ''
+					this.lockout = data.lockout || ''
+					this.proxies = Array.isArray(data.trustedProxies) ? data.trustedProxies.join(', ') : ''
+					this.snapshot = {
+						threshold: this.threshold,
+						failWindow: this.failWindow,
+						lockout: this.lockout,
+						proxies: this.proxies
+					}
+					this.tokenRevealed = false
+					this.tokenConfirm = false
+				} catch (e) {
+					this.error = errorText(e)
+				} finally {
+					this.loading = false
+				}
+			},
+			onThresholdInput(e) {
+				this.threshold = e && e.detail ? e.detail.value : ''
+			},
+			onFailWindowInput(e) {
+				this.failWindow = e && e.detail ? e.detail.value : ''
+			},
+			onLockoutInput(e) {
+				this.lockout = e && e.detail ? e.detail.value : ''
+			},
+			onProxiesInput(e) {
+				this.proxies = e && e.detail ? e.detail.value : ''
+			},
+			clearBrowserNotice() {
+				this.browserNotice = {
+					tone: '',
+					title: '',
+					message: ''
+				}
+			},
+			setBrowserNotice(tone, title, message) {
+				this.browserNotice = {
+					tone: tone,
+					title: title,
+					message: message || ''
+				}
+			},
+			applyBrowser(r) {
+				const data = r || {}
+				this.browserInfo = data
+				this.browserProfileDir = textOr(data.profileDir, '')
+				this.browserProxy = textOr(data.proxy, '')
+			},
+			browserSaveOK(r) {
+				const message = r && r.message ? String(r.message) : ''
+				return message.indexOf('已保存') === 0
+			},
+			async loadBrowser() {
+				if (this.browserLoading || this.browserBusy !== '') {
+					return
+				}
+				this.browserLoading = true
+				this.browserError = ''
+				try {
+					const r = await callHost('GetBrowserSettings')
+					this.applyBrowser(r)
+				} catch (e) {
+					this.browserError = errorText(e)
+				} finally {
+					this.browserLoading = false
+				}
+			},
+			onBrowserProfileDirInput(e) {
+				this.browserProfileDir = e && e.detail ? e.detail.value : ''
+			},
+			onBrowserProxyInput(e) {
+				this.browserProxy = e && e.detail ? e.detail.value : ''
+			},
+			isBrowserRuntimeSelected(runtime) {
+				return textOr(this.browserInfo.runtime, '') === runtime
+			},
+			async selectBrowserRuntime(runtime) {
+				if (this.browserBusyAny) {
+					return
+				}
+				this.browserBusy = 'runtime'
+				this.browserError = ''
+				this.clearBrowserNotice()
+				try {
+					const executable = textOr(this.browserInfo.executable, '')
+					const profileDir = textOr(this.browserInfo.profileDir, '')
+					const proxy = textOr(this.browserInfo.proxy, '')
+					const r = await callHost('SaveBrowserSettings', executable, runtime, profileDir, proxy)
+					const ok = this.browserSaveOK(r)
+					this.applyBrowser(r)
+					const message = r && r.message ? String(r.message) : ''
+					this.setBrowserNotice(
+						ok ? 'ok' : 'error',
+						ok ? '运行时已保存' : '保存失败',
+						ok ? '已保存浏览器运行时，重启 `talon hub` 后生效。' : (message || '后端没有返回 message。')
+					)
+				} catch (e) {
+					this.setBrowserNotice('error', '保存失败', errorText(e))
+					this.browserBusy = ''
+					await this.loadBrowser()
+				} finally {
+					this.browserBusy = ''
+				}
+			},
+			async saveProfileDir() {
+				if (this.browserBusyAny) {
+					return
+				}
+				const target = String(this.browserProfileDir || '').trim()
+				this.browserBusy = 'profile'
+				this.browserError = ''
+				this.clearBrowserNotice()
+				try {
+					const executable = textOr(this.browserInfo.executable, '')
+					const runtime = textOr(this.browserInfo.runtime, '')
+					const proxy = textOr(this.browserInfo.proxy, '')
+					const r = await callHost('SaveBrowserSettings', executable, runtime, target, proxy)
+					this.applyBrowser(r)
+					const returned = textOr(r && r.profileDir, '')
+					const rejected = target !== '' && returned === ''
+					const saved = this.browserSaveOK(r) && !rejected
+					const message = r && r.message ? String(r.message) : ''
+					this.setBrowserNotice(
+						saved ? 'ok' : 'error',
+						saved ? (target === '' ? '已清除 CDP profile 目录' : '已保存 CDP profile 目录') : '保存失败',
+						saved
+							? (target === '' ? '已改为自动选择，重启 `talon hub` 后生效。' : '已保存，重启 `talon hub` 后生效。')
+							: (message || '后端拒绝了此目录。')
+					)
+				} catch (e) {
+					this.setBrowserNotice('error', '保存失败', errorText(e))
+					this.browserBusy = ''
+					await this.loadBrowser()
+				} finally {
+					this.browserBusy = ''
+				}
+			},
+			async clearProfileDir() {
+				if (this.browserBusyAny) {
+					return
+				}
+				this.browserBusy = 'profile-clear'
+				this.browserError = ''
+				this.clearBrowserNotice()
+				try {
+					const executable = textOr(this.browserInfo.executable, '')
+					const runtime = textOr(this.browserInfo.runtime, '')
+					const proxy = textOr(this.browserInfo.proxy, '')
+					const r = await callHost('SaveBrowserSettings', executable, runtime, '', proxy)
+					this.applyBrowser(r)
+					const ok = this.browserSaveOK(r)
+					const message = r && r.message ? String(r.message) : ''
+					this.setBrowserNotice(
+						ok ? 'ok' : 'error',
+						ok ? '已清除 CDP profile 目录' : '清除失败',
+						ok ? '已改为自动选择，重启 `talon hub` 后生效。' : (message || '后端没有返回 message。')
+					)
+				} catch (e) {
+					this.setBrowserNotice('error', '清除失败', errorText(e))
+					this.browserBusy = ''
+					await this.loadBrowser()
+				} finally {
+					this.browserBusy = ''
+				}
+			},
+			async saveProxy() {
+				if (this.browserBusyAny) {
+					return
+				}
+				const target = String(this.browserProxy || '').trim()
+				this.browserBusy = 'proxy'
+				this.browserError = ''
+				this.clearBrowserNotice()
+				try {
+					const executable = textOr(this.browserInfo.executable, '')
+					const runtime = textOr(this.browserInfo.runtime, '')
+					const profileDir = textOr(this.browserInfo.profileDir, '')
+					const r = await callHost('SaveBrowserSettings', executable, runtime, profileDir, target)
+					this.applyBrowser(r)
+					const returned = textOr(r && r.proxy, '')
+					const rejected = target !== '' && returned === ''
+					const saved = this.browserSaveOK(r) && !rejected
+					const message = r && r.message ? String(r.message) : ''
+					this.setBrowserNotice(
+						saved ? 'ok' : 'error',
+						saved ? (target === '' ? '已清除下载代理' : '已保存下载代理') : '保存失败',
+						saved
+							? (target === '' ? '下载时将依次读 HTTPS_PROXY、HTTP_PROXY。重启 `talon hub` 后生效。' : '下载时优先使用该代理，重启 `talon hub` 后生效。')
+							: (message || '后端没有返回 message。')
+					)
+				} catch (e) {
+					this.setBrowserNotice('error', '保存失败', errorText(e))
+					this.browserBusy = ''
+					await this.loadBrowser()
+				} finally {
+					this.browserBusy = ''
+				}
+			},
+			async clearProxy() {
+				if (this.browserBusyAny) {
+					return
+				}
+				this.browserBusy = 'proxy-clear'
+				this.browserError = ''
+				this.clearBrowserNotice()
+				try {
+					const executable = textOr(this.browserInfo.executable, '')
+					const runtime = textOr(this.browserInfo.runtime, '')
+					const profileDir = textOr(this.browserInfo.profileDir, '')
+					const r = await callHost('SaveBrowserSettings', executable, runtime, profileDir, '')
+					this.applyBrowser(r)
+					const ok = this.browserSaveOK(r)
+					const message = r && r.message ? String(r.message) : ''
+					this.setBrowserNotice(
+						ok ? 'ok' : 'error',
+						ok ? '已清除下载代理' : '清除失败',
+						ok ? '下载时将依次读 HTTPS_PROXY、HTTP_PROXY。重启 `talon hub` 后生效。' : (message || '后端没有返回 message。')
+					)
+				} catch (e) {
+					this.setBrowserNotice('error', '清除失败', errorText(e))
+					this.browserBusy = ''
+					await this.loadBrowser()
+				} finally {
+					this.browserBusy = ''
+				}
+			},
+			askReveal() {
+				if (this.tokenRevealed || this.tokenConfirm) {
+					return
+				}
+				this.resetConfirm = false
+				this.tokenConfirm = true
+			},
+			cancelReveal() {
+				this.tokenConfirm = false
+			},
+			confirmReveal() {
+				this.tokenConfirm = false
+				this.tokenRevealed = true
+			},
+			hideToken() {
+				this.tokenRevealed = false
+			},
+			askReset() {
+				if (this.resetConfirm) {
+					return
+				}
+				this.tokenConfirm = false
+				this.resetResult = {
+					ok: false,
+					title: '',
+					message: '',
+					token: ''
+				}
+				this.resetConfirm = true
+			},
+			cancelReset() {
+				this.resetConfirm = false
+			},
+			async confirmReset() {
+				if (this.resetting) {
+					return
+				}
+				this.resetting = true
+				this.resetConfirm = false
+				this.error = ''
+				try {
+					const r = await callHost('ResetHubToken')
+					if (r && r.ok) {
+						await this.load()
+						this.resetResult = {
+							ok: true,
+							title: '令牌已重置',
+							message: r.message || '新令牌只显示这一次。',
+							token: r.token || ''
+						}
+					} else {
+						this.resetResult = {
+							ok: false,
+							title: '重置失败',
+							message: (r && r.message) || '后端没有返回重置结果。',
+							token: ''
+						}
+					}
+				} catch (e) {
+					this.resetResult = {
+						ok: false,
+						title: '重置失败',
+						message: errorText(e),
+						token: ''
+					}
+				} finally {
+					this.resetting = false
+				}
+			},
+			dismissReset() {
+				this.resetResult = {
+					ok: false,
+					title: '',
+					message: '',
+					token: ''
+				}
+			},
+			durationOk(value) {
+				const s = String(value || '').trim()
+				if (!s) {
+					return false
+				}
+				return /^([0-9]+(\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$/.test(s)
+			},
+			parseProxies() {
+				const raw = String(this.proxies || '').split(',')
+				const out = []
+				for (let i = 0; i < raw.length; i++) {
+					const item = raw[i].trim()
+					if (item) {
+						out.push(item)
+					}
+				}
+				return out
+			},
+			buildConfig() {
+				return {
+					port: this.info.port,
+					baseUrl: this.info.baseUrl,
+					token: this.info.token,
+					tokenMask: this.info.tokenMask,
+					tokenConfigured: this.info.tokenConfigured,
+					failThreshold: Number(this.threshold),
+					failWindow: String(this.failWindow || '').trim(),
+					lockout: String(this.lockout || '').trim(),
+					trustedProxies: this.parseProxies(),
+					publicUrl: this.info.publicUrl,
+					configPath: this.info.configPath,
+					running: this.info.running,
+					stateLabel: this.info.stateLabel,
+					message: this.info.message,
+					source: this.info.source
+				}
+			},
+			undo() {
+				this.threshold = this.snapshot.threshold
+				this.failWindow = this.snapshot.failWindow
+				this.lockout = this.snapshot.lockout
+				this.proxies = this.snapshot.proxies
+				this.saveResult = {
+					ok: false,
+					title: '',
+					message: ''
+				}
+			},
+			async save() {
+				if (this.saving) {
+					return
+				}
+				this.saveResult = {
+					ok: false,
+					title: '',
+					message: ''
+				}
+				const threshold = Number(this.threshold)
+				if (!isFinite(threshold) || Math.floor(threshold) !== threshold || threshold <= 0) {
+					this.saveResult = {
+						ok: false,
+						title: '参数无效',
+						message: '失败阈值需要是正整数。'
+					}
+					return
+				}
+				if (!this.durationOk(this.failWindow)) {
+					this.saveResult = {
+						ok: false,
+						title: '参数无效',
+						message: '失败窗口格式不对，例如 5m、1h。'
+					}
+					return
+				}
+				if (!this.durationOk(this.lockout)) {
+					this.saveResult = {
+						ok: false,
+						title: '参数无效',
+						message: '封禁时长格式不对，例如 15m、1h。'
+					}
+					return
+				}
+				this.saving = true
+				this.error = ''
+				try {
+					const cfg = this.buildConfig()
+					const r = await callHost('SaveHubConfig', cfg)
+					if (r && r.ok) {
+						await this.load()
+						this.lastSavedLabel = this.nowLabel()
+						this.saveResult = {
+							ok: true,
+							title: '已保存',
+							message: r.message || '配置已写入 config.toml。'
+						}
+					} else {
+						this.saveResult = {
+							ok: false,
+							title: '保存失败',
+							message: (r && r.message) || '后端没有返回保存结果。'
+						}
+					}
+				} catch (e) {
+					this.saveResult = {
+						ok: false,
+						title: '保存失败',
+						message: errorText(e)
+					}
+				} finally {
+					this.saving = false
+				}
+			},
+			nowLabel() {
+				const d = new Date()
+				const pad = (n) => {
+					return n < 10 ? '0' + n : String(n)
+				}
+				return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds())
+			}
+		}
+	}
+</script>
+
+<style>
+	.card-head-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		margin-bottom: 6px;
+	}
+
+	.card-head-text {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		padding-right: 10px;
+	}
+
+	.value-row {
+		flex: 1;
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: flex-end;
+	}
+
+	.readonly-badge {
+		margin-left: 8px;
+	}
+
+	.new-token {
+		display: flex;
+		flex-direction: column;
+		margin-top: 10px;
+		padding: 10px;
+		border-radius: 8px;
+		background-color: #2A2414;
+		border: 1px solid #7C5A16;
+	}
+
+	.new-token-label {
+		font-size: 11px;
+		color: #FBBF24;
+		margin-bottom: 4px;
+	}
+
+	.new-token-value {
+		font-size: 13px;
+		color: #FBBF24;
+		line-height: 19px;
+		word-break: break-all;
+	}
+
+	.save-bar {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.save-meta {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		padding-right: 16px;
+	}
+
+	.save-time {
+		font-size: 12px;
+		color: #C9C9D1;
+	}
+
+	.save-hint {
+		font-size: 11px;
+		color: #6B6B73;
+		line-height: 16px;
+		margin-top: 3px;
+	}
+
+	.save-actions {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.browser-head-actions {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.browser-head-refresh {
+		height: 28px;
+		padding-left: 10px;
+		padding-right: 10px;
+		margin-left: 8px;
+	}
+
+	.browser-head-refresh-text {
+		font-size: 12px;
+	}
+
+	.browser-message {
+		word-break: break-all;
+	}
+
+	.browser-warn {
+		color: #FBBF24;
+	}
+
+	.browser-field {
+		margin-top: 14px;
+		margin-bottom: 0;
+	}
+
+	.browser-runtime-list {
+		display: flex;
+		flex-direction: column;
+		margin-top: 2px;
+	}
+
+	.browser-runtime-item {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		padding: 9px 11px;
+		margin-top: 6px;
+		border-radius: 8px;
+		border: 1px solid #34343C;
+		background-color: #1C1C21;
+	}
+
+	.browser-runtime-active {
+		border-color: #1F6B3A;
+		background-color: #15251B;
+	}
+
+	.browser-runtime-hover {
+		opacity: 0.86;
+	}
+
+	.browser-runtime-text {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		padding-right: 10px;
+	}
+
+	.browser-runtime-title {
+		font-size: 13px;
+		font-weight: 600;
+		color: #E8E8EC;
+	}
+
+	.browser-runtime-desc {
+		font-size: 11px;
+		color: #9A9AA2;
+		line-height: 16px;
+		margin-top: 3px;
+	}
+
+	.browser-runtime-status {
+		max-width: 48%;
+		font-size: 11px;
+		line-height: 16px;
+		text-align: right;
+		word-break: break-all;
+	}
+
+	.browser-runtime-ok {
+		color: #4ADE80;
+	}
+
+	.browser-runtime-idle {
+		color: #9A9AA2;
+	}
+
+	.radio-dot {
+		width: 16px;
+		height: 16px;
+		border-radius: 8px;
+		border: 1px solid #4A4A54;
+		background-color: #1C1C21;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		margin-right: 8px;
+	}
+
+	.radio-dot-on {
+		border-color: #4ADE80;
+		background-color: #15251B;
+	}
+
+	.radio-dot-fill {
+		width: 8px;
+		height: 8px;
+		border-radius: 4px;
+		background-color: #4ADE80;
+	}
+</style>

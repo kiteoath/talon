@@ -1,0 +1,39 @@
+<script setup>
+	// #ifdef APP-ANDROID || APP-HARMONY
+	let firstBackTime = 0
+	// #endif
+
+	onLaunch(() => {
+		console.log('Talon settings launch')
+	})
+
+	// #ifdef APP-ANDROID || APP-HARMONY
+	onLastPageBackPress(() => {
+		if (firstBackTime == 0) {
+			uni.showToast({
+				title: '再按一次退出应用',
+				position: 'bottom',
+			})
+			firstBackTime = Date.now()
+			setTimeout(() => {
+				firstBackTime = 0
+			}, 2000)
+		} else if (Date.now() - firstBackTime < 2000) {
+			firstBackTime = Date.now()
+			uni.exit()
+		}
+	})
+
+	onExit(() => {
+		console.log('Talon settings exit')
+	})
+	// #endif
+</script>
+
+<style>
+	/*
+	 * 目标是 Wails 的 H5 容器。uni-app x 的 App.uvue 样式在本构建中会被
+	 * 加上组件作用域，子组件拿不到，因此共享深色主题放在 static/theme.css，
+	 * 由 index.html 以全局样式表加载。
+	 */
+</style>

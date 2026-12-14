@@ -1,0 +1,52 @@
+# ---- 构建产物（不进仓库）----
+/dist/
+/build/
+/cmd/talon-ui/build/
+/.gocache/
+/.gomodcache/
+/.tmp/
+/tmp/
+/update/
+*.exe
+*.dll
+*.so
+*.dylib
+
+# HBuilderX 中间产物（由 ui/ 源码生成，clone 后重新编译即可）
+/ui/unpackage/
+
+# 注意：cmd/talon-ui/frontend/dist/ 是 Wails //go:embed 的输入，必须提交，
+# 否则 clone 下来直接 wails build 会失败（需要先装 HBuilderX 重编前端）。
+
+# ---- 浏览器测试目录（Chromium 会往里灌几百 MB）----
+/.chr-*/
+/.plugintest/
+/.hbuilderx/
+
+# ---- 运行时数据 ----
+/browsers/
+config.toml
+config.toml.bak*
+*.log
+*.pid
+/update/
+
+# ---- 内部工作文件（任务书、阻塞记录、审计、调试日志）----
+/TASK-*.md
+/BLOCKED*.md
+/AUDIT*.md
+/.dsh-*.log
+/demo-*
+/docs/internal/
+
+# ---- 编辑器与系统 ----
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# ---- 依赖缓存 ----
+node_modules/
+__pycache__/
+*.pyc

@@ -1,0 +1,322 @@
+<template>
+	<view class="page-body">
+		<view class="page-head">
+			<view class="page-head-text">
+				<text class="page-title">连接</text>
+				<text class="page-sub">配置本机节点要连接的 Hub</text>
+			</view>
+			<view class="btn btn-ghost" hover-class="btn-hover" @click="load">
+				<text class="btn-text">{{ loading ? '读取中…' : '重新读取' }}</text>
+			</view>
+		</view>
+
+		<view v-if="error" class="result result-error">
+			<text class="result-title">读取失败</text>
+			<text class="result-msg">{{ error }}</text>
+		</view>
+
+		<view v-if="result.title" :class="['result', resultClass]">
+			<text class="result-title">{{ result.title }}</text>
+			<text class="result-msg">{{ result.message }}</text>
+			<text v-if="result.detail" class="result-detail">{{ result.detail }}</text>
+		</view>
+
+		<view v-if="dedicated" class="result result-warn">
+			<text class="result-title">本机专属令牌已隐藏</text>
+			<text class="result-msg">GetConnection 只返回掩码。保存与测试会沿用这枚令牌，直接改 Hub 或名字即可；要更换令牌就重新配对，或手动输入完整令牌。</text>
+		</view>
+
+		<view class="card">
+			<text class="card-title">连接参数</text>
+			<text class="card-sub">保存后需要重启 `talon node` 才会使用新配置。</text>
+
+			<view class="field">
+				<text class="field-label">Hub 地址</text>
+				<input class="input" :value="hub" placeholder="ws://127.0.0.1:18790/ws" placeholder-style="color:#6B6B73" @input="onHubInput" />
+				<text class="field-hint">必须以 ws:// 或 wss:// 开头。</text>
+			</view>
+
+			<view class="field">
+				<text class="field-label">令牌</text>
+				<view class="input-row">
+					<input class="input input-grow" :value="token" :password="!showToken" :placeholder="tokenPlaceholder" placeholder-style="color:#6B6B73" @input="onTokenInput" />
+					<view class="mini-btn" hover-class="btn-hover" @click="toggleToken">
+						<text class="mini-btn-text">{{ showToken ? '隐藏' : '显示' }}</text>
+					</view>
+				</view>
+				<text class="field-hint">{{ tokenHint }}</text>
+			</view>
+
+			<view class="field">
+				<text class="field-label">节点名</text>
+				<input class="input" :value="name" :placeholder="namePlaceholder" placeholder-style="color:#6B6B73" @input="onNameInput" />
+				<text class="field-hint">留空时后端会使用系统主机名。</text>
+			</view>
+
+			<view class="btn-row">
+				<view :class="['btn', 'btn-primary', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="goSave">
+					<text class="btn-text btn-text-dark">{{ busy === 'save' ? '保存中…' : '保存' }}</text>
+				</view>
+				<view :class="['btn', 'btn-gap', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="goTest">
+					<text class="btn-text">{{ busy === 'test' ? '测试中…' : '测试连接' }}</text>
+				</view>
+			</view>
+		</view>
+
+		<view class="card">
+			<text class="card-title">配对码接入</text>
+			<text class="card-sub">在 Hub 生成一次性配对码，节点会自动换发本机专属令牌。</text>
+
+			<view class="field">
+				<text class="field-label">配对码</text>
+				<input class="input mono" :value="pairCode" maxlength="9" placeholder="XXXX-XXXX" placeholder-style="color:#6B6B73" @input="onPairInput" />
+				<text class="field-hint">8 位十六进制，中间自动补连字符；最多等待 20 秒。</text>
+			</view>
+
+			<view class="btn-row">
+				<view :class="['btn', 'btn-primary', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="goPair">
+					<text class="btn-text btn-text-dark">{{ busy === 'pair' ? '配对中…' : '配对码接入' }}</text>
+				</view>
+			</view>
+		</view>
+
+		<view class="card" v-if="configPath">
+			<text class="card-title">配置文件</text>
+			<view class="kv kv-last">
+				<text class="label">路径</text>
+				<text class="value mono">{{ configPath }}</text>
+			</view>
+		</view>
+
+		<text class="tiny dim">测试连接只做一次 WebSocket 握手，不会保存配置，也不会注册新节点。</text>
+	</view>
+</template>
+
+<script>
+	import { callHost, errorText, formatPairCode, isValidHub, isValidPairCode } from '../lib/host'
+
+	export default {
+		emits: ['saved'],
+		data() {
+			return {
+				hub: '',
+				token: '',
+				name: '',
+				namePlaceholder: '留空使用系统主机名',
+				hostname: '',
+				configPath: '',
+				hasToken: false,
+				dedicated: false,
+				loading: true,
+				busy: '',
+				showToken: false,
+				tokenDirty: false,
+				pairCode: '',
+				error: '',
+				result: {
+					tone: '',
+					title: '',
+					message: '',
+					detail: ''
+				}
+			}
+		},
+		computed: {
+			resultClass() {
+				if (this.result.tone === 'ok') {
+					return 'result-ok'
+				}
+				if (this.result.tone === 'warn') {
+					return 'result-warn'
+				}
+				return 'result-error'
+			},
+			tokenPlaceholder() {
+				if (this.dedicated) {
+					return '已配对令牌仅显示掩码'
+				}
+				return 'tln_... 或 tln_p_...'
+			},
+			tokenHint() {
+				if (this.dedicated && !this.tokenDirty) {
+					return '只显示掩码；保存会沿用这枚配对令牌，只改 Hub 或名字可直接保存。'
+				}
+				if (this.hasToken) {
+					return '已保存过令牌；留空表示沿用原值，填写新值才会覆盖。'
+				}
+				return '还没有保存令牌。'
+			}
+		},
+		mounted() {
+			this.load()
+		},
+		methods: {
+			async load() {
+				this.loading = true
+				this.error = ''
+				try {
+					const c = await callHost('GetConnection')
+					const data = c || {}
+					this.hub = data.hub || ''
+					this.token = data.token || ''
+					this.name = data.name || ''
+					this.hostname = data.hostname || ''
+					this.namePlaceholder = this.hostname ? '留空使用 ' + this.hostname : '留空使用系统主机名'
+					this.configPath = data.configPath || ''
+					this.hasToken = !!data.hasToken
+					this.dedicated = !!data.dedicated
+					this.tokenDirty = false
+				} catch (e) {
+					this.error = errorText(e)
+				} finally {
+					this.loading = false
+				}
+			},
+			onHubInput(e) {
+				this.hub = e && e.detail ? e.detail.value : ''
+			},
+			onTokenInput(e) {
+				this.token = e && e.detail ? e.detail.value : ''
+				this.tokenDirty = true
+			},
+			onNameInput(e) {
+				this.name = e && e.detail ? e.detail.value : ''
+			},
+			onPairInput(e) {
+				const raw = e && e.detail ? e.detail.value : ''
+				this.pairCode = formatPairCode(raw)
+			},
+			toggleToken() {
+				this.showToken = !this.showToken
+			},
+			maskedToken() {
+				return this.dedicated && !this.tokenDirty && this.token.indexOf('…') >= 0
+			},
+			setResult(tone, title, message, detail) {
+				this.result = {
+					tone: tone,
+					title: title,
+					message: message || '',
+					detail: detail || ''
+				}
+			},
+			validateHubAndToken() {
+				if (!isValidHub(this.hub)) {
+					this.setResult('error', 'Hub 地址无效', '必须以 ws:// 或 wss:// 开头，并包含主机名。', '')
+					return false
+				}
+				// 掩码或留空都表示「沿用已存令牌」，只有这台机器上根本没有令牌时才拦。
+				if ((this.maskedToken() || !this.token.trim()) && !this.hasToken) {
+					this.setResult('error', '令牌为空', '请填写 Hub 令牌。', '')
+					return false
+				}
+				return true
+			},
+			async goSave() {
+				if (this.busy) {
+					return
+				}
+				if (!this.validateHubAndToken()) {
+					return
+				}
+				if (!this.name.trim()) {
+					this.name = this.hostname || ''
+				}
+				this.busy = 'save'
+				this.setResult('', '', '', '')
+				try {
+					const tokenArg = this.maskedToken() ? '' : this.token.trim()
+					const r = await callHost('SaveConnection', this.hub.trim(), tokenArg, this.name.trim())
+					if (r && r.ok) {
+						this.setResult('ok', '已保存', r.message || '配置已写入。', r.configPath || '')
+						this.$emit('saved')
+					} else {
+						this.setResult('error', '保存失败', (r && r.message) || '后端没有返回原因。', r && r.configPath ? r.configPath : '')
+					}
+				} catch (e) {
+					this.setResult('error', '保存失败', errorText(e), '')
+				} finally {
+					this.busy = ''
+				}
+			},
+			async goTest() {
+				if (this.busy) {
+					return
+				}
+				if (!this.validateHubAndToken()) {
+					return
+				}
+				this.busy = 'test'
+				this.setResult('', '', '', '')
+				try {
+					const tokenArg = this.maskedToken() ? '' : this.token.trim()
+					const r = await callHost('TestConnection', this.hub.trim(), tokenArg)
+					const latency = r && typeof r.latencyMs === 'number' ? '耗时 ' + r.latencyMs + ' ms' : ''
+					if (r && r.ok) {
+						this.setResult('ok', '连接成功', r.message || '握手成功。', latency)
+					} else {
+						this.setResult('error', '连接失败', (r && r.message) || '后端没有返回原因。', latency)
+					}
+				} catch (e) {
+					this.setResult('error', '连接失败', errorText(e), '')
+				} finally {
+					this.busy = ''
+				}
+			},
+			async goPair() {
+				if (this.busy) {
+					return
+				}
+				if (!isValidHub(this.hub)) {
+					this.setResult('error', 'Hub 地址无效', '必须以 ws:// 或 wss:// 开头，并包含主机名。', '')
+					return
+				}
+				const code = formatPairCode(this.pairCode)
+				if (!isValidPairCode(code)) {
+					this.setResult('error', '配对码格式不对', '配对码应为 XXXX-XXXX（8 位十六进制）。', '')
+					return
+				}
+				this.busy = 'pair'
+				this.setResult('warn', '正在配对…', '节点会重启并等待 Hub 换发令牌，最多 20 秒，请勿关闭窗口。', '')
+				try {
+					const r = await callHost('PairWithCode', this.hub.trim(), code, this.name.trim())
+					if (r && r.ok) {
+						const detail = []
+						if (r.nodeId) {
+							detail.push('节点 ID：' + r.nodeId)
+						}
+						if (r.tokenTip) {
+							detail.push('新令牌：' + r.tokenTip)
+						}
+						this.setResult('ok', '配对成功', r.message || '已换发本机专属令牌。', detail.join('  '))
+						this.pairCode = ''
+						this.$emit('saved')
+						await this.load()
+					} else {
+						this.setResult('error', '配对失败', (r && r.message) || '后端没有返回原因。', '')
+					}
+				} catch (e) {
+					this.setResult('error', '配对失败', errorText(e), '')
+				} finally {
+					this.busy = ''
+				}
+			}
+		}
+	}
+</script>
+
+<style>
+	.field {
+		margin-bottom: 12px;
+	}
+
+	.input-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.kv {
+		border-bottom-width: 0;
+	}
+</style>

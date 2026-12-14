@@ -1,0 +1,116 @@
+// JSON shapes returned by cmd/talon-ui/app.go (see internal/ui).
+// Kept in one place so pages do not drift from the Go structs.
+
+export interface Overview {
+	state: string
+	stateLabel: string
+	statusDetail: string
+	hubUrl: string
+	nodeName: string
+	nodeId: string
+	version: string
+	lastSeen: string
+	lastSeenLabel: string
+	lastSeenUnix: number
+	hubReachable: boolean
+	hubVersion: string
+	hubProtocol: number
+	tokenConfigured: boolean
+	dataDir: string
+	configPath: string
+}
+
+export interface Connection {
+	hub: string
+	token: string
+	name: string
+	hasToken: boolean
+	dedicated: boolean
+	hostname: string
+	configPath: string
+}
+
+export interface SaveResult {
+	ok: boolean
+	message: string
+	configPath: string
+}
+
+export interface TestResult {
+	ok: boolean
+	message: string
+	latencyMs: number
+}
+
+export interface PairResult {
+	ok: boolean
+	message: string
+	nodeId?: string
+	tokenTip?: string
+}
+
+export interface Capability {
+	name: string
+	description: string
+	platform: string
+}
+
+export interface StartupInfo {
+	supported: boolean
+	autostartEnabled: boolean
+	autostartMatches: boolean
+	autostartCommand: string
+	expectedCommand: string
+	startMinimized: boolean
+	registryPath: string
+	nodeExe: string
+	message: string
+	settingsFile: string
+	autostartValueName: string
+}
+
+export interface VersionInfo {
+	current: string
+	protocol: number
+	os: string
+	arch: string
+	exePath: string
+	dataDir: string
+}
+
+export interface LogInfo {
+	file: string
+	path: string
+	dir: string
+	size: number
+	lines: string[]
+	truncated: boolean
+	message: string
+}
+
+export interface ActionResult {
+	ok: boolean
+	message: string
+}
+
+export interface UpdateInfo {
+	current: string
+	latest: string
+	available: boolean
+	publishedAt: string
+	notes: string
+	downloadUrl: string
+	source: string
+	message: string
+	checkedAt: string
+}
+
+export interface UpdateResult {
+	ok: boolean
+	message: string
+	previous: string
+	updated: string
+	nodeRestarted: boolean
+}
+
+export type PageKey = 'overview' | 'connection' | 'capabilities' | 'startup' | 'about' | 'plugins'

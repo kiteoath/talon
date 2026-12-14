@@ -1,0 +1,312 @@
+<template>
+	<view class="page-body">
+		<view class="page-head">
+			<view class="page-head-text">
+				<text class="page-title">概览</text>
+				<text class="page-sub">本机 Hub 运行状态与节点统计</text>
+			</view>
+		</view>
+
+		<view v-if="error" class="result result-error">
+			<text class="result-title">读取失败</text>
+			<text class="result-msg">{{ error }}</text>
+		</view>
+
+		<view v-if="action.message" :class="['result', action.ok ? 'result-ok' : 'result-error']">
+			<text class="result-title">{{ action.ok ? '已启动' : '启动失败' }}</text>
+			<text class="result-msg">{{ action.message }}</text>
+		</view>
+
+		<view class="card hero">
+			<view class="hero-top">
+				<view :class="['badge', info.running ? 'badge-ok' : 'badge-idle']">
+					<view :class="['hero-dot', info.running ? 'dot-ok' : 'dot-idle']"></view>
+					<text class="badge-text">{{ stateLabel }}</text>
+				</view>
+				<view class="hero-meta">
+					<text class="hero-meta-text">运行 {{ uptimeLabel }}</text>
+					<text class="hero-meta-text">{{ versionLabel }}</text>
+				</view>
+			</view>
+			<text v-if="loaded && !info.running" class="hero-detail">{{ detailText }}</text>
+			<view v-if="loaded && !info.running" class="btn-row">
+				<view :class="['btn', 'btn-primary', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="startHub">
+					<text class="btn-text btn-text-dark">{{ busy ? '启动中…' : '启动 Hub' }}</text>
+				</view>
+			</view>
+		</view>
+
+		<view class="card">
+			<view class="stat-row">
+				<view class="stat">
+					<text class="stat-num">{{ num(info.total) }}</text>
+					<text class="stat-label">总节点</text>
+				</view>
+				<view class="stat">
+					<text class="stat-num stat-ok">{{ num(info.online) }}</text>
+					<text class="stat-label">在线</text>
+				</view>
+				<view class="stat">
+					<text class="stat-num stat-warn">{{ num(info.pending) }}</text>
+					<text class="stat-label">待批</text>
+				</view>
+				<view class="stat">
+					<text class="stat-num stat-offline">{{ num(info.offline) }}</text>
+					<text class="stat-label">离线</text>
+				</view>
+			</view>
+		</view>
+
+		<view class="card">
+			<text class="card-title">运行信息</text>
+			<view class="kv">
+				<text class="label">Hub 地址</text>
+				<text class="value mono">{{ val(info.baseUrl) }}</text>
+			</view>
+			<view class="kv">
+				<text class="label">版本</text>
+				<text class="value">{{ versionDetail }}</text>
+			</view>
+			<view class="kv">
+				<text class="label">启动时间</text>
+				<text class="value">{{ val(info.startedAt) }}</text>
+			</view>
+			<view class="kv">
+				<text class="label">检查时间</text>
+				<text class="value">{{ val(info.checkedAt) }}</text>
+			</view>
+			<view class="kv">
+				<text class="label">令牌</text>
+				<view class="value-row">
+					<view :class="['badge', info.tokenConfigured ? 'badge-ok' : 'badge-warn']">
+						<text class="badge-text">{{ info.tokenConfigured ? '已配置' : '未配置' }}</text>
+					</view>
+				</view>
+			</view>
+			<view class="kv">
+				<text class="label">数据目录</text>
+				<text class="value mono">{{ val(info.dataDir) }}</text>
+			</view>
+			<view :class="['kv', info.source ? '' : 'kv-last']">
+				<text class="label">配置文件</text>
+				<text class="value mono">{{ val(info.configPath) }}</text>
+			</view>
+			<view v-if="info.source" class="kv kv-last">
+				<text class="label">状态来源</text>
+				<text class="value">{{ info.source }}</text>
+			</view>
+		</view>
+
+		<view class="btn-row">
+			<view :class="['btn', 'btn-ghost', loading ? 'btn-disabled' : '']" hover-class="btn-hover" @click="load">
+				<text class="btn-text">{{ loading ? '读取中…' : '刷新' }}</text>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script>
+	import { callHost, errorText, textOr } from '../lib/host'
+
+	export default {
+		data() {
+			return {
+				info: {},
+				loaded: false,
+				loading: false,
+				busy: false,
+				error: '',
+				action: {
+					ok: false,
+					message: ''
+				}
+			}
+		},
+		computed: {
+			stateLabel() {
+				if (this.loading && !this.loaded) {
+					return '读取中'
+				}
+				return this.info.stateLabel || (this.info.running ? '运行中' : 'Hub 未运行')
+			},
+			uptimeLabel() {
+				return textOr(this.info.uptime, '—')
+			},
+			versionLabel() {
+				if (!this.info.version) {
+					return '版本未知'
+				}
+				return 'Talon ' + this.info.version
+			},
+			versionDetail() {
+				if (!this.info.version) {
+					return '—'
+				}
+				if (!this.info.protocol) {
+					return this.info.version
+				}
+				return this.info.version + ' · 协议 v' + this.info.protocol
+			},
+			detailText() {
+				return this.info.detail || 'Hub 没有响应，点下面的按钮启动。'
+			}
+		},
+		mounted() {
+			this.load()
+		},
+		methods: {
+			val(value) {
+				return textOr(value, '—')
+			},
+			num(value) {
+				if (value === null || value === undefined || value === '') {
+					return '0'
+				}
+				return String(value)
+			},
+			async load() {
+				if (this.loading) {
+					return
+				}
+				this.loading = true
+				this.error = ''
+				try {
+					const r = await callHost('GetHubOverview')
+					this.info = r || {}
+					this.loaded = true
+				} catch (e) {
+					this.error = errorText(e)
+				} finally {
+					this.loading = false
+				}
+			},
+			async startHub() {
+				if (this.busy) {
+					return
+				}
+				this.busy = true
+				this.error = ''
+				this.action = {
+					ok: false,
+					message: ''
+				}
+				try {
+					const r = await callHost('StartHub')
+					if (r && r.ok) {
+						this.action = {
+							ok: true,
+							message: r.message || 'Hub 已启动。'
+						}
+						await this.load()
+					} else {
+						this.action = {
+							ok: false,
+							message: (r && r.message) || '后端没有返回启动结果。'
+						}
+					}
+				} catch (e) {
+					this.action = {
+						ok: false,
+						message: errorText(e)
+					}
+				} finally {
+					this.busy = false
+				}
+			}
+		}
+	}
+</script>
+
+<style>
+	.hero {
+		padding: 18px;
+	}
+
+	.hero-top {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.hero-dot {
+		width: 7px;
+		height: 7px;
+		border-radius: 4px;
+		margin-right: 6px;
+		background-color: #6B6B73;
+	}
+
+	.dot-ok {
+		background-color: #4ADE80;
+	}
+
+	.dot-idle {
+		background-color: #6B6B73;
+	}
+
+	.hero-meta {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+	}
+
+	.hero-meta-text {
+		font-size: 12px;
+		color: #9A9AA2;
+		line-height: 18px;
+	}
+
+	.hero-detail {
+		font-size: 12px;
+		color: #C9C9D1;
+		line-height: 19px;
+		margin-top: 10px;
+	}
+
+	.stat-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.stat {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		padding-top: 4px;
+		padding-bottom: 4px;
+	}
+
+	.stat-num {
+		font-size: 26px;
+		font-weight: 700;
+		color: #E8E8EC;
+	}
+
+	.stat-ok {
+		color: #4ADE80;
+	}
+
+	.stat-warn {
+		color: #FBBF24;
+	}
+
+	.stat-offline {
+		color: #F87171;
+	}
+
+	.stat-label {
+		font-size: 11px;
+		color: #9A9AA2;
+		margin-top: 2px;
+	}
+
+	.value-row {
+		flex: 1;
+		display: flex;
+		flex-direction: row;
+		justify-content: flex-end;
+	}
+</style>

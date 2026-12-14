@@ -1,0 +1,630 @@
+<template>
+	<view class="page-body">
+		<view class="page-head">
+			<view class="page-head-text">
+				<text class="page-title">节点</text>
+				<text class="page-sub">接入 Hub 的节点与审批状态</text>
+			</view>
+			<view :class="['btn', 'btn-ghost', loading ? 'btn-disabled' : '']" hover-class="btn-hover" @click="refresh">
+				<text class="btn-text">{{ loading ? '读取中…' : '刷新' }}</text>
+			</view>
+		</view>
+
+		<view v-if="error" class="result result-error">
+			<text class="result-title">读取失败</text>
+			<text class="result-msg">{{ error }}</text>
+		</view>
+
+		<view v-if="notice.message" :class="['result', noticeClass]">
+			<text class="result-title">{{ noticeTitle }}</text>
+			<text class="result-msg">{{ notice.message }}</text>
+		</view>
+
+		<view class="card">
+			<view class="stat-row">
+				<view class="stat">
+					<text class="stat-num">{{ num(list.total) }}</text>
+					<text class="stat-label">总节点</text>
+				</view>
+				<view class="stat">
+					<text class="stat-num stat-ok">{{ num(list.online) }}</text>
+					<text class="stat-label">在线</text>
+				</view>
+				<view class="stat">
+					<text class="stat-num stat-warn">{{ num(list.pending) }}</text>
+					<text class="stat-label">待批</text>
+				</view>
+				<view class="stat">
+					<text class="stat-num stat-offline">{{ num(list.offline) }}</text>
+					<text class="stat-label">离线</text>
+				</view>
+			</view>
+		</view>
+
+		<view v-if="loading && nodes.length === 0" class="card empty">
+			<text class="empty-text">正在读取节点…</text>
+		</view>
+
+		<view v-else-if="!list.running" class="card empty">
+			<text class="empty-text">Hub 未运行</text>
+			<text class="empty-sub">{{ emptyText }}</text>
+			<text class="empty-sub">到「概览」页启动 Hub 后再刷新。</text>
+		</view>
+
+		<view v-else-if="nodes.length === 0" class="card empty">
+			<text class="empty-text">还没有节点接入</text>
+			<text class="empty-sub">{{ emptyText }}</text>
+		</view>
+
+		<view v-else class="card">
+			<view class="card-head-row">
+				<view class="card-head-text">
+					<text class="card-title">节点列表</text>
+					<text class="card-sub">{{ list.running ? 'Hub 正在运行' : '正在读取节点' }}</text>
+				</view>
+				<view class="badge badge-idle">
+					<text class="badge-text">{{ nodes.length }} 个</text>
+				</view>
+			</view>
+
+			<view class="node-head">
+				<view class="c-name">
+					<text class="col-head">显示名</text>
+				</view>
+				<view class="c-platform">
+					<text class="col-head">平台</text>
+				</view>
+				<view class="c-status">
+					<text class="col-head">状态</text>
+				</view>
+				<view class="c-last">
+					<text class="col-head">最后在线</text>
+				</view>
+				<view class="c-caps">
+					<text class="col-head">能力数</text>
+				</view>
+				<view class="c-actions">
+					<text class="col-head col-head-right">操作</text>
+				</view>
+			</view>
+
+			<view v-for="node in nodes" :key="node.id" class="node-item">
+				<view class="node-row">
+					<view class="c-name">
+						<view class="node-name-row">
+							<text class="node-name">{{ val(node.name) }}</text>
+							<view v-if="node.tags && node.tags.length > 0" class="tag-chips">
+								<view v-for="(t, ti) in node.tags" :key="ti" class="tag-chip">
+									<text class="tag-chip-text">{{ t }}</text>
+								</view>
+							</view>
+						</view>
+						<text class="node-id mono">{{ val(node.id) }}</text>
+					</view>
+					<text class="c-platform node-cell">{{ val(node.platform) }}</text>
+					<view class="c-status">
+						<view :class="['badge', statusClass(node)]">
+							<text class="badge-text">{{ val(node.statusLabel) }}</text>
+						</view>
+					</view>
+					<text class="c-last node-cell">{{ val(node.lastSeenLabel) }}</text>
+					<text class="c-caps node-cell">{{ num(node.capsCount) }}</text>
+					<view class="c-actions">
+						<view v-if="node.builtin" class="row-hint">
+							<text class="row-hint-text">{{ val(node.removeHint) }}</text>
+						</view>
+						<view v-else class="row-actions">
+							<view :class="['row-btn', editingTagsId === node.id ? 'row-btn-active' : '', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="startEditTags(node)">
+								<text class="row-btn-text">标签</text>
+							</view>
+							<view v-if="node.canApprove" :class="['row-btn', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="approve(node)">
+								<text class="row-btn-text">批准</text>
+							</view>
+							<view v-if="node.canReject" :class="['row-btn', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="reject(node)">
+								<text class="row-btn-text">拒绝</text>
+							</view>
+							<view v-if="node.canRemove" :class="['row-btn', pendingRemove === node.id ? 'row-btn-danger' : '', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="askRemove(node)">
+								<text :class="['row-btn-text', pendingRemove === node.id ? 'row-btn-danger-text' : '']">{{ pendingRemove === node.id ? '确认移除' : '移除' }}</text>
+							</view>
+							<text v-if="!node.canApprove && !node.canReject && !node.canRemove" class="row-hint-text">—</text>
+						</view>
+					</view>
+				</view>
+
+				<view v-if="editingTagsId === node.id" class="tag-edit">
+					<view class="tag-edit-main">
+						<input class="input tag-input" :value="tagDraft" placeholder="prod，builder（中英文逗号均可）" placeholder-style="color:#6B6B73" @input="onTagInput" />
+						<view class="tag-edit-actions">
+							<view :class="['row-btn', 'row-btn-primary', tagsSaving ? 'btn-disabled' : '']" hover-class="btn-hover" @click="saveTags(node)">
+								<text class="row-btn-text row-btn-primary-text">{{ tagsSaving ? '保存中…' : '保存' }}</text>
+							</view>
+							<view :class="['row-btn', tagsSaving ? 'btn-disabled' : '']" hover-class="btn-hover" @click="cancelTags">
+								<text class="row-btn-text">取消</text>
+							</view>
+						</view>
+					</view>
+					<text class="tag-edit-hint">按逗号拆分成标签；留空并保存表示清空。</text>
+				</view>
+			</view>
+
+			<text class="tiny dim mt-10">Hub 地址：{{ val(list.baseUrl) }}</text>
+		</view>
+	</view>
+</template>
+
+<script>
+	import { callHost, errorText, textOr } from '../lib/host'
+
+	export default {
+		data() {
+			return {
+				list: {
+					running: false,
+					nodes: []
+				},
+				loading: true,
+				busy: '',
+				pendingRemove: '',
+				editingTagsId: '',
+				tagDraft: '',
+				tagsSaving: false,
+				error: '',
+				notice: {
+					tone: '',
+					message: ''
+				}
+			}
+		},
+		computed: {
+			nodes() {
+				return this.list && Array.isArray(this.list.nodes) ? this.list.nodes : []
+			},
+			emptyText() {
+				if (this.list && this.list.message) {
+					return this.list.message
+				}
+				if (!this.list || !this.list.running) {
+					return 'Hub 没有响应。'
+				}
+				return '启动 `talon node` 后会自动登记。'
+			},
+			noticeClass() {
+				if (this.notice.tone === 'ok') {
+					return 'result-ok'
+				}
+				if (this.notice.tone === 'warn') {
+					return 'result-warn'
+				}
+				return 'result-error'
+			},
+			noticeTitle() {
+				if (this.notice.tone === 'ok') {
+					return '操作完成'
+				}
+				if (this.notice.tone === 'warn') {
+					return '确认后执行'
+				}
+				return '操作失败'
+			}
+		},
+		mounted() {
+			this.load()
+		},
+		methods: {
+			val(value) {
+				return textOr(value, '—')
+			},
+			num(value) {
+				if (value === null || value === undefined || value === '') {
+					return '0'
+				}
+				return String(value)
+			},
+			statusClass(node) {
+				if (node.status === 'pending') {
+					return 'badge-warn'
+				}
+				if (node.status === 'rejected') {
+					return 'badge-error'
+				}
+				if (node.online) {
+					return 'badge-ok'
+				}
+				return 'badge-idle'
+			},
+			setNotice(tone, message) {
+				this.notice = {
+					tone: tone,
+					message: message || ''
+				}
+			},
+			refresh() {
+				this.pendingRemove = ''
+				this.editingTagsId = ''
+				this.tagDraft = ''
+				this.setNotice('', '')
+				this.load()
+			},
+			async load() {
+				this.loading = true
+				this.error = ''
+				try {
+					const r = await callHost('ListNodes')
+					const data = r || {}
+					if (!Array.isArray(data.nodes)) {
+						data.nodes = []
+					}
+					this.list = data
+				} catch (e) {
+					this.error = errorText(e)
+					this.list = {
+						running: false,
+						nodes: []
+					}
+				} finally {
+					this.loading = false
+				}
+			},
+			async approve(node) {
+				await this.runAction('approve', node)
+			},
+			async reject(node) {
+				await this.runAction('reject', node)
+			},
+			askRemove(node) {
+				if (this.busy) {
+					return
+				}
+				if (this.pendingRemove === node.id) {
+					this.runAction('remove', node)
+					return
+				}
+				this.pendingRemove = node.id
+				this.setNotice('warn', '再次点击「确认移除」才会移除节点 ' + this.val(node.name) + '。')
+			},
+			startEditTags(node) {
+				if (this.busy || this.tagsSaving) {
+					return
+				}
+				this.pendingRemove = ''
+				this.setNotice('', '')
+				this.editingTagsId = node.id
+				this.tagDraft = Array.isArray(node.tags) ? node.tags.join('，') : ''
+			},
+			onTagInput(e) {
+				this.tagDraft = e && e.detail ? e.detail.value : ''
+			},
+			cancelTags() {
+				if (this.tagsSaving) {
+					return
+				}
+				this.editingTagsId = ''
+				this.tagDraft = ''
+			},
+			parseTags(raw) {
+				const parts = String(raw || '').split(/[,，]/)
+				const out = []
+				for (let i = 0; i < parts.length; i++) {
+					const tag = parts[i].trim()
+					if (!tag || out.indexOf(tag) >= 0) {
+						continue
+					}
+					out.push(tag)
+				}
+				return out
+			},
+			async saveTags(node) {
+				if (this.tagsSaving || this.busy) {
+					return
+				}
+				this.tagsSaving = true
+				this.setNotice('', '')
+				try {
+					const tags = this.parseTags(this.tagDraft)
+					const r = await callHost('PatchNodeTags', node.id, tags)
+					if (r && r.ok) {
+						this.editingTagsId = ''
+						this.tagDraft = ''
+						this.setNotice('ok', r.message || '标签已保存。')
+						await this.load()
+					} else {
+						// 保留输入框，原样显示后端 message，便于改完重试。
+						this.setNotice('error', (r && r.message) || '后端没有返回保存结果。')
+					}
+				} catch (e) {
+					this.setNotice('error', errorText(e))
+				} finally {
+					this.tagsSaving = false
+				}
+			},
+			async runAction(kind, node) {
+				if (this.busy) {
+					return
+				}
+				this.busy = kind + ':' + node.id
+				this.setNotice('', '')
+				try {
+					let r = null
+					if (kind === 'approve') {
+						r = await callHost('ApproveNode', node.id)
+					} else if (kind === 'reject') {
+						r = await callHost('RejectNode', node.id)
+					} else {
+						r = await callHost('RemoveNode', node.id)
+					}
+					if (r && r.ok) {
+						this.pendingRemove = ''
+						this.setNotice('ok', r.message || '节点操作已完成。')
+					} else {
+						this.setNotice('error', (r && r.message) || '后端没有返回操作结果。')
+					}
+					await this.load()
+				} catch (e) {
+					this.setNotice('error', errorText(e))
+				} finally {
+					this.busy = ''
+				}
+			}
+		}
+	}
+</script>
+
+<style>
+	.stat-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.stat {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		padding-top: 4px;
+		padding-bottom: 4px;
+	}
+
+	.stat-num {
+		font-size: 26px;
+		font-weight: 700;
+		color: #E8E8EC;
+	}
+
+	.stat-ok {
+		color: #4ADE80;
+	}
+
+	.stat-warn {
+		color: #FBBF24;
+	}
+
+	.stat-offline {
+		color: #F87171;
+	}
+
+	.stat-label {
+		font-size: 11px;
+		color: #9A9AA2;
+		margin-top: 2px;
+	}
+
+	.card-head-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		margin-bottom: 8px;
+	}
+
+	.card-head-text {
+		display: flex;
+		flex-direction: column;
+	}
+
+	.node-head {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		padding-top: 6px;
+		padding-bottom: 8px;
+		border-bottom: 1px solid #34343C;
+	}
+
+	.node-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		padding-top: 10px;
+		padding-bottom: 10px;
+		border-bottom: 1px solid #2D2D34;
+	}
+
+	.col-head {
+		font-size: 11px;
+		color: #9A9AA2;
+	}
+
+	.col-head-right {
+		text-align: right;
+	}
+
+	.c-name {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		padding-right: 10px;
+	}
+
+	.c-platform {
+		width: 76px;
+		padding-right: 8px;
+	}
+
+	.c-status {
+		width: 78px;
+	}
+
+	.c-last {
+		width: 122px;
+		padding-right: 8px;
+	}
+
+	.c-caps {
+		width: 52px;
+	}
+
+	.c-actions {
+		width: 184px;
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: flex-end;
+	}
+
+	.node-name-row {
+		flex-direction: row;
+		align-items: center;
+		flex-wrap: wrap;
+	}
+
+	.tag-chips {
+		flex-direction: row;
+		margin-left: 6px;
+		flex-wrap: wrap;
+	}
+
+	.tag-chip {
+		background-color: rgba(71, 209, 125, 0.14);
+		border-radius: 4px;
+		padding: 1px 6px;
+		margin-right: 4px;
+	}
+
+	.tag-chip-text {
+		font-size: 10px;
+		color: #47D17D;
+	}
+
+	.node-name {
+		font-size: 13px;
+		font-weight: 600;
+		color: #E8E8EC;
+		word-break: break-all;
+	}
+
+	.node-id {
+		font-size: 10px;
+		color: #6B6B73;
+		margin-top: 2px;
+		word-break: break-all;
+	}
+
+	.node-cell {
+		font-size: 12px;
+		color: #B9B9C2;
+		line-height: 17px;
+		word-break: break-all;
+	}
+
+	.row-actions {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: flex-end;
+		flex-wrap: wrap;
+	}
+
+	.row-btn {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		height: 26px;
+		padding-left: 8px;
+		padding-right: 8px;
+		margin-left: 6px;
+		margin-top: 2px;
+		margin-bottom: 2px;
+		border-radius: 6px;
+		background-color: #2F2F36;
+		border: 1px solid #3A3A42;
+	}
+
+	.row-btn-text {
+		font-size: 11px;
+		color: #B9B9C2;
+	}
+
+	.row-btn-danger {
+		background-color: #3A2024;
+		border-color: #7F1D1D;
+	}
+
+	.row-btn-danger-text {
+		color: #FCA5A5;
+	}
+
+	.row-btn-active {
+		background-color: #2A3A2E;
+		border-color: #3E6B48;
+	}
+
+	.row-btn-primary {
+		background-color: #2F6B45;
+		border-color: #3E8A5A;
+	}
+
+	.row-btn-primary-text {
+		color: #E8F5EC;
+	}
+
+	.tag-edit {
+		display: flex;
+		flex-direction: column;
+		padding: 10px;
+		margin-bottom: 8px;
+		border-radius: 8px;
+		background-color: #1C1C21;
+		border: 1px solid #34343C;
+	}
+
+	.tag-edit-main {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.tag-input {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.tag-edit-actions {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		flex-shrink: 0;
+	}
+
+	.tag-edit-hint {
+		font-size: 10px;
+		color: #6B6B73;
+		line-height: 15px;
+		margin-top: 6px;
+	}
+
+	.row-hint {
+		display: flex;
+		flex-direction: row;
+		justify-content: flex-end;
+	}
+
+	.row-hint-text {
+		font-size: 10px;
+		color: #6B6B73;
+		line-height: 15px;
+		text-align: right;
+	}
+</style>
