@@ -66,6 +66,7 @@ type updateCheck struct {
 	Notes       string
 	Base        string
 	Source      string // "github" / "atomgit"; empty for an explicit --base
+	Channel     string // "stable" / "beta"
 	Message     string
 }
 
@@ -73,6 +74,7 @@ type updateOptions struct {
 	DataDir        string
 	Base           string                       // explicit override; disables mirror selection/fallback
 	Mirror         string                       // requested mirror; empty falls back to config.toml
+	Channel        string                       // stable / beta; empty falls back to config.toml
 	Sources        map[string]updatefeed.Source // test/embedding override
 	InstallExe     string
 	CurrentVersion string
@@ -224,6 +226,7 @@ func runUpdate(args []string) int {
 		DataDir:        *dataDir,
 		Base:           baseURL,
 		Mirror:         selectedMirror,
+		Channel:        values.EffectiveUpdateChannel(),
 		InstallExe:     exe,
 		CurrentVersion: protocol.Version,
 		Check:          *check,
@@ -267,6 +270,15 @@ func runUpdateWithOptions(ctx context.Context, opts updateOptions) int {
 	}
 	if opts.StartHelper == nil {
 		opts.StartHelper = defaultStartHelper
+	}
+	if strings.TrimSpace(opts.Channel) == "" {
+		channel := updatefeed.DefaultChannel
+		if values, err := config.Load(opts.DataDir); err == nil {
+			channel = values.EffectiveUpdateChannel()
+		}
+		opts.Channel = channel
+	} else {
+		opts.Channel = updatefeed.NormalizeChannel(opts.Channel)
 	}
 
 	// --base is an explicit root and deliberately does not fall back: the
@@ -344,7 +356,7 @@ func runUpdateWithOptions(ctx context.Context, opts updateOptions) int {
 func runUpdateAttempt(ctx context.Context, opts updateOptions, sourceName, base string) *updateAttemptError {
 	out := opts.Out
 
-	info, err := checkForUpdate(ctx, opts.HTTP, base, opts.CurrentVersion)
+	info, err := checkForUpdate(ctx, opts.HTTP, base, opts.CurrentVersion, opts.Channel)
 	if err != nil {
 		if !opts.Check {
 			_ = appendUpdateLog(opts.DataDir, "error", "检查更新失败：%v", err)
@@ -438,6 +450,9 @@ func printUpdateCheck(w io.Writer, info updateCheck) {
 	} else {
 		fmt.Fprintf(w, "是否有更新：否\n")
 	}
+	if info.Channel != "" {
+		fmt.Fprintf(w, "更新渠道：%s\n", updatefeed.NormalizeChannel(info.Channel))
+	}
 	if info.Source != "" {
 		fmt.Fprintf(w, "更新源：  %s（%s）\n", info.Source, updatefeed.RedactURL(info.Base))
 	} else {
@@ -454,10 +469,11 @@ func printUpdateCheck(w io.Writer, info updateCheck) {
 	}
 }
 
-func checkForUpdate(ctx context.Context, client *http.Client, base, current string) (updateCheck, error) {
+func checkForUpdate(ctx context.Context, client *http.Client, base, current, channel string) (updateCheck, error) {
 	base = strings.TrimRight(strings.TrimSpace(base), "/")
-	info := updateCheck{Current: current, Base: base}
-	manifestURL := updatefeed.ManifestURL(base)
+	channel = updatefeed.NormalizeChannel(channel)
+	info := updateCheck{Current: current, Base: base, Channel: channel}
+	manifestURL := updatefeed.ManifestURLForChannel(base, channel)
 	safeURL := updatefeed.RedactURL(manifestURL)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, manifestURL, nil)
 	if err != nil {
@@ -473,6 +489,9 @@ func checkForUpdate(ctx context.Context, client *http.Client, base, current stri
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		if channel == updatefeed.ChannelBeta && resp.StatusCode == http.StatusNotFound {
+			return info, fmt.Errorf("当前发布源没有测试版清单（GET %s：HTTP 404）", safeURL)
+		}
 		return info, fmt.Errorf("GET %s：HTTP %d", safeURL, resp.StatusCode)
 	}
 	var manifest updateManifest

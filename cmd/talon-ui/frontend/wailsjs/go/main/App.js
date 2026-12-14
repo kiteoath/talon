@@ -90,8 +90,16 @@ export function GetStartup() {
   return window['go']['main']['App']['GetStartup']();
 }
 
+export function GetUninstallInfo() {
+  return window['go']['main']['App']['GetUninstallInfo']();
+}
+
 export function GetUpdateMirror() {
   return window['go']['main']['App']['GetUpdateMirror']();
+}
+
+export function GetUpdateOptions() {
+  return window['go']['main']['App']['GetUpdateOptions']();
 }
 
 export function GetVersion() {
@@ -142,6 +150,10 @@ export function Role() {
   return window['go']['main']['App']['Role']();
 }
 
+export function RunUninstall(arg1) {
+  return window['go']['main']['App']['RunUninstall'](arg1);
+}
+
 export function SaveBrowserSettings(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['SaveBrowserSettings'](arg1, arg2, arg3, arg4);
 }
@@ -174,8 +186,16 @@ export function SaveShellPolicy(arg1, arg2) {
   return window['go']['main']['App']['SaveShellPolicy'](arg1, arg2);
 }
 
+export function SaveStartupPolicy(arg1, arg2, arg3) {
+  return window['go']['main']['App']['SaveStartupPolicy'](arg1, arg2, arg3);
+}
+
 export function SaveUpdateMirror(arg1) {
   return window['go']['main']['App']['SaveUpdateMirror'](arg1);
+}
+
+export function SaveUpdateOptions(arg1, arg2) {
+  return window['go']['main']['App']['SaveUpdateOptions'](arg1, arg2);
 }
 
 export function SetAutostart(arg1) {

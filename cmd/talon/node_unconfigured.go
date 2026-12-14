@@ -4,6 +4,8 @@ import (
 	"context"
 	"log"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -176,6 +178,60 @@ func applyNodeBrowserSettings(values config.Values, dataDir string) {
 // switches apply on the next invocation without a restart.
 func applyNodePolicy(values config.Values) {
 	executor.SetPolicy(executor.PolicyFromValues(values, nil))
+}
+
+// applyNodeIdlePolicy installs idle_pause_minutes into the process-wide
+// executor. Zero/negative disables the idle pause.
+func applyNodeIdlePolicy(values config.Values) {
+	executor.SetIdlePauseMinutes(values.IdlePauseMinutes)
+	if minutes := config.NormalizeIdlePauseMinutes(values.IdlePauseMinutes); minutes > 0 {
+		log.Printf("talon node: 空闲暂停已开启：%d 分钟无调用后暂停接受新调用（sys.info 可唤醒）", minutes)
+	}
+}
+
+// waitStartupDelay sleeps for --delay before the node starts connecting. It
+// honours cancellation so shutdown during a long delay is immediate.
+func waitStartupDelay(ctx context.Context, seconds int) bool {
+	if seconds <= 0 {
+		return true
+	}
+	if seconds > config.MaxStartupDelaySeconds {
+		seconds = config.MaxStartupDelaySeconds
+	}
+	log.Printf("talon node: 启动延迟 %d 秒", seconds)
+	timer := time.NewTimer(time.Duration(seconds) * time.Second)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+// logCrashRestartPolicy records the startup-time interpretation of
+// crash_restart. Platforms/mechanisms that cannot distinguish exit codes say so
+// honestly and do not pretend to restart on failure.
+func logCrashRestartPolicy(values config.Values, dataDir string) {
+	if !values.CrashRestart {
+		return
+	}
+	switch runtime.GOOS {
+	case "windows":
+		if _, err := os.Stat(filepath.Join(dataDir, "talon-node-supervisor.ps1")); err == nil {
+			log.Printf("talon node: crash_restart 已开启：由自启守护脚本在非 0 退出时重启，退出码 0 时停止")
+		} else {
+			log.Printf("talon node: crash_restart 已开启，但未找到自启守护脚本；只有通过开机自启（守护脚本）启动时才会自动重启")
+		}
+	case "linux":
+		if _, err := os.Stat("/run/systemd/system"); err == nil {
+			log.Printf("talon node: crash_restart 已开启：systemd 单元使用 Restart=on-failure（正常退出不重启）")
+		} else {
+			log.Printf("talon node: crash_restart 已开启，但当前环境没有 systemd，当前平台不支持自动重启")
+		}
+	default:
+		log.Printf("talon node: crash_restart 已开启，但当前平台不支持自动重启")
+	}
 }
 
 // watchNodeConfigChanges surfaces hub/token edits made after the node started

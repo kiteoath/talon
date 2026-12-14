@@ -81,6 +81,7 @@
 					<text class="btn-text">{{ checking ? '检查中…' : '检查更新' }}</text>
 				</view>
 			</view>
+			<text class="tiny dim">更新源与渠道在「插件」页设置。</text>
 
 			<view v-if="!updateInfo" class="empty">
 				<text class="empty-text">尚未检查更新</text>
@@ -144,6 +145,96 @@
 			</view>
 		</view>
 
+		<view class="card danger-card">
+			<view class="card-head-row">
+				<view class="card-head-text">
+					<text class="card-title danger-title">危险操作</text>
+					<text class="card-sub">卸载会删除程序文件、自启项与快捷方式。</text>
+				</view>
+				<view v-if="uninstallInfo.available" :class="['badge', 'badge-warn']">
+					<text class="badge-text">{{ uninstallInfo.mode === 'windows-script' ? '卸载脚本' : '安装器卸载' }}</text>
+				</view>
+			</view>
+
+			<view v-if="uninstallLoading" class="empty">
+				<text class="empty-text">正在检测卸载入口…</text>
+			</view>
+			<view v-else-if="!uninstallInfo.available">
+				<view class="result result-warn">
+					<text class="result-title">未找到卸载脚本</text>
+					<text class="result-msg">{{ val(uninstallInfo.detail) }}</text>
+				</view>
+			</view>
+			<view v-else>
+				<view class="kv">
+					<text class="label">卸载方式</text>
+					<text class="value">{{ uninstallModeLabel }}</text>
+				</view>
+				<view class="kv kv-last">
+					<text class="label">脚本 / 路径</text>
+					<text class="value mono">{{ val(uninstallInfo.scriptPath) }}</text>
+				</view>
+				<text class="danger-desc">{{ val(uninstallInfo.detail) }}</text>
+				<view class="btn-row mt-10">
+					<view :class="['btn', 'btn-danger', uninstallBusy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="askUninstall">
+						<text class="btn-text btn-text-danger">{{ uninstallBusy ? '处理中…' : '卸载 Talon' }}</text>
+					</view>
+				</view>
+			</view>
+
+			<view v-if="uninstallResult.title" :class="['result', uninstallResult.tone === 'ok' ? 'result-ok' : 'result-error', 'mt-10']">
+				<text class="result-title">{{ uninstallResult.title }}</text>
+				<text class="result-msg">{{ uninstallResult.message }}</text>
+			</view>
+		</view>
+
+		<view v-if="showUninstall1" class="modal-mask">
+			<view class="modal-card">
+				<text class="modal-title">确认卸载 Talon？</text>
+				<text class="modal-text">卸载会删除程序文件、开机自启项与快捷方式，并停止当前节点。此操作不可撤销。</text>
+				<view class="modal-warn">
+					<text class="modal-warn-text">默认保留 config.toml 与 logs/。打开下方开关则一并删除（含令牌、节点 ID 与日志）。</text>
+				</view>
+				<view class="switch-row mt-10">
+					<view class="switch-text">
+						<text class="row-title">同时删除配置与日志</text>
+						<text class="row-desc">{{ purgeData ? '将删除 config.toml 与 logs/' : '保留 config.toml 与 logs/' }}</text>
+					</view>
+					<switch :checked="purgeData" color="#F87171" @change="onPurgeChange" />
+				</view>
+				<view class="modal-actions">
+					<view class="btn" hover-class="btn-hover" @click="cancelUninstall">
+						<text class="btn-text">取消</text>
+					</view>
+					<view class="btn btn-danger" hover-class="btn-hover" @click="nextUninstall">
+						<text class="btn-text btn-text-danger">下一步</text>
+					</view>
+				</view>
+			</view>
+		</view>
+
+		<view v-if="showUninstall2" class="modal-mask">
+			<view class="modal-card">
+				<text class="modal-title">再次确认卸载</text>
+				<text class="modal-text">请输入节点名或 DELETE 以确认卸载。{{ purgeData ? '将同时删除 config.toml 与 logs/。' : '将保留 config.toml 与 logs/。' }}</text>
+				<view class="modal-warn">
+					<text class="modal-warn-text">卸载脚本会停止节点并删除程序文件，设置窗口可能随后被关闭。需要输入：{{ uninstallExpectedHint }}</text>
+				</view>
+				<view class="input-row mt-10">
+					<input class="input input-grow" :value="uninstallInput" placeholder="输入节点名或 DELETE" placeholder-style="color:#6B6B73" @input="onUninstallInput" />
+				</view>
+				<text v-if="uninstallConfirmError" class="danger-error">{{ uninstallConfirmError }}</text>
+				<view class="modal-actions">
+					<view class="btn" hover-class="btn-hover" @click="cancelUninstall">
+						<text class="btn-text">取消</text>
+					</view>
+					<view :class="['btn', 'btn-danger', uninstallBusy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="confirmUninstall">
+						<text class="btn-text btn-text-danger">{{ uninstallBusy ? '卸载中…' : '确认卸载' }}</text>
+					</view>
+				</view>
+			</view>
+		</view>
+
 		<view v-if="showConfirm" class="modal-mask">
 			<view class="modal-card">
 				<text class="modal-title">确认执行更新？</text>
@@ -183,7 +274,26 @@
 					message: ''
 				},
 				showConfirm: false,
-				error: ''
+				error: '',
+				uninstallInfo: {
+					available: false,
+					scriptPath: '',
+					mode: '',
+					detail: ''
+				},
+				uninstallLoading: true,
+				uninstallBusy: false,
+				nodeName: '',
+				showUninstall1: false,
+				showUninstall2: false,
+				purgeData: false,
+				uninstallInput: '',
+				uninstallConfirmError: '',
+				uninstallResult: {
+					tone: '',
+					title: '',
+					message: ''
+				}
 			}
 		},
 		computed: {
@@ -198,6 +308,23 @@
 			confirmText() {
 				const latest = this.updateInfo && this.updateInfo.latest ? this.updateInfo.latest : '新版本'
 				return '准备更新到 ' + latest + '。确认后会立即下载并替换当前 talon.exe。'
+			},
+			uninstallModeLabel() {
+				const mode = this.uninstallInfo.mode || ''
+				if (mode === 'windows-script') {
+					return '安装器卸载脚本（uninstall-windows.ps1）'
+				}
+				if (mode === 'linux-deb') {
+					return 'apt 包管理器卸载'
+				}
+				if (mode === 'linux-binary') {
+					return 'tar.gz 安装卸载'
+				}
+				return textOr(mode, '—')
+			},
+			uninstallExpectedHint() {
+				const name = String(this.nodeName || '').trim()
+				return name ? (name + ' 或 DELETE') : 'DELETE'
 			}
 		},
 		mounted() {
@@ -209,6 +336,7 @@
 			},
 			reloadAll() {
 				this.loadVersion()
+				this.loadUninstall()
 			},
 			async loadVersion() {
 				this.loadingVersion = true
@@ -219,6 +347,92 @@
 					this.error = errorText(e)
 				} finally {
 					this.loadingVersion = false
+				}
+			},
+			async loadUninstall() {
+				this.uninstallLoading = true
+				try {
+					const info = await callHost('GetUninstallInfo')
+					this.uninstallInfo = info || { available: false, scriptPath: '', mode: '', detail: '' }
+				} catch (e) {
+					this.uninstallInfo = {
+						available: false,
+						scriptPath: '',
+						mode: 'manual',
+						detail: '读取卸载信息失败：' + errorText(e)
+					}
+				} finally {
+					this.uninstallLoading = false
+				}
+				try {
+					const conn = await callHost('GetConnection')
+					this.nodeName = conn && conn.name ? String(conn.name) : ''
+				} catch (e) {
+					this.nodeName = ''
+				}
+			},
+			askUninstall() {
+				if (this.uninstallBusy || !this.uninstallInfo.available) {
+					return
+				}
+				this.uninstallResult = { tone: '', title: '', message: '' }
+				this.uninstallConfirmError = ''
+				this.purgeData = false
+				this.showUninstall1 = true
+			},
+			onPurgeChange(e) {
+				this.purgeData = !!(e && e.detail && e.detail.value)
+			},
+			nextUninstall() {
+				this.showUninstall1 = false
+				this.showUninstall2 = true
+				this.uninstallInput = ''
+				this.uninstallConfirmError = ''
+			},
+			cancelUninstall() {
+				if (this.uninstallBusy) {
+					return
+				}
+				this.showUninstall1 = false
+				this.showUninstall2 = false
+				this.uninstallConfirmError = ''
+			},
+			onUninstallInput(e) {
+				this.uninstallInput = e && e.detail ? String(e.detail.value || '') : ''
+				this.uninstallConfirmError = ''
+			},
+			async confirmUninstall() {
+				if (this.uninstallBusy) {
+					return
+				}
+				const typed = String(this.uninstallInput || '').trim()
+				const name = String(this.nodeName || '').trim()
+				const matchesName = name !== '' && typed === name
+				const matchesDelete = typed.toUpperCase() === 'DELETE'
+				if (!matchesName && !matchesDelete) {
+					this.uninstallConfirmError = '输入不匹配：请输入节点名（' + (name || '未配置') + '）或 DELETE。'
+					return
+				}
+				this.uninstallBusy = true
+				this.uninstallConfirmError = ''
+				try {
+					const r = await callHost('RunUninstall', !this.purgeData)
+					const ok = !!(r && r.ok)
+					this.uninstallResult = {
+						tone: ok ? 'ok' : 'error',
+						title: ok ? '已启动卸载' : '卸载未完成',
+						message: (r && r.message) || (ok ? '卸载脚本已启动。' : '后端没有返回卸载结果。')
+					}
+					this.showUninstall2 = false
+				} catch (e) {
+					this.uninstallResult = {
+						tone: 'error',
+						title: '卸载失败',
+						message: errorText(e)
+					}
+					this.showUninstall2 = false
+				} finally {
+					this.uninstallBusy = false
 				}
 			},
 			clearAction() {
@@ -573,5 +787,58 @@
 
 	.modal-actions .btn {
 		margin-left: 10px;
+	}
+
+	.danger-card {
+		border-color: #7F1D1D;
+	}
+
+	.danger-title {
+		color: #FCA5A5;
+	}
+
+	.danger-desc {
+		font-size: 12px;
+		color: #B9B9C2;
+		line-height: 18px;
+		margin-top: 8px;
+	}
+
+	.danger-error {
+		font-size: 12px;
+		color: #F87171;
+		line-height: 18px;
+		margin-top: 8px;
+	}
+
+	.switch-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.switch-text {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		padding-right: 12px;
+	}
+
+	.row-title {
+		font-size: 13px;
+		font-weight: 600;
+		color: #E8E8EC;
+	}
+
+	.row-desc {
+		font-size: 11px;
+		color: #9A9AA2;
+		line-height: 17px;
+		margin-top: 3px;
+	}
+
+	.input-grow {
+		flex: 1;
 	}
 </style>

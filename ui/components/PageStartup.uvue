@@ -44,6 +44,68 @@
 		<view class="card">
 			<view class="card-head-row">
 				<view class="card-head-text">
+					<text class="card-title">启动策略</text>
+					<text class="card-sub">启动行为与自动恢复；改动即时写入 config.toml。</text>
+				</view>
+			</view>
+
+			<view class="switch-row">
+				<view class="switch-text">
+					<text class="row-title">崩溃后自动重启</text>
+					<text class="row-desc">非正常退出才重启；正常退出不重启。</text>
+					<text class="row-desc">{{ crashPlatformLabel }}</text>
+				</view>
+				<switch :checked="!!info.crashRestart" :disabled="!info.crashRestartSupported || busy !== ''" color="#4ADE80" @change="onCrashRestart" />
+			</view>
+			<view class="switch-foot">
+				<view :class="['badge', info.crashRestartSupported ? (info.crashRestart ? 'badge-ok' : 'badge-idle') : 'badge-warn']">
+					<text class="badge-text">{{ info.crashRestartSupported ? (info.crashRestart ? '已开启' : '已关闭') : '不支持' }}</text>
+				</view>
+				<text class="switch-foot-text">crash_restart</text>
+			</view>
+
+			<view class="switch-row policy-row">
+				<view class="switch-text">
+					<text class="row-title">启动后只留托盘</text>
+					<text class="row-desc">启动时不弹出设置窗口。</text>
+				</view>
+				<switch :checked="!!info.startMinimized" :disabled="busy !== ''" color="#4ADE80" @change="onMinimized" />
+			</view>
+			<view class="switch-foot">
+				<view :class="['badge', info.startMinimized ? 'badge-ok' : 'badge-idle']">
+					<text class="badge-text">{{ info.startMinimized ? '已开启' : '已关闭' }}</text>
+				</view>
+				<text class="switch-foot-text">start_minimized（唯一配置键）</text>
+			</view>
+
+			<view class="policy-input-row policy-row">
+				<view class="switch-text">
+					<text class="row-title">空闲暂停</text>
+					<text class="row-desc">0 表示不暂停；暂停后 sys.info 仍可唤醒。</text>
+				</view>
+				<view class="policy-input-wrap">
+					<input class="input policy-input" type="number" :value="idleText" :disabled="busy !== ''" placeholder="0" placeholder-style="color:#6B6B73" @input="onIdleInput" @blur="saveIdle" @confirm="saveIdle" />
+					<text class="policy-unit">分钟</text>
+				</view>
+			</view>
+
+			<view class="policy-input-row">
+				<view class="switch-text">
+					<text class="row-title">启动延迟</text>
+					<text class="row-desc">0-300，开机后延迟启动。</text>
+				</view>
+				<view class="policy-input-wrap">
+					<input class="input policy-input" type="number" :value="delayText" :disabled="busy !== ''" placeholder="0" placeholder-style="color:#6B6B73" @input="onDelayInput" @blur="saveDelay" @confirm="saveDelay" />
+					<text class="policy-unit">秒</text>
+				</view>
+			</view>
+
+			<text class="tiny dim mt-6">以上改动即时写入 config.toml，下次启动生效。</text>
+		</view>
+
+		<view class="card">
+			<view class="card-head-row">
+				<view class="card-head-text">
 					<text class="card-title">服务状态</text>
 					<text class="card-sub">控制本机 node 进程；不会修改自启项或 config.toml。</text>
 				</view>
@@ -101,22 +163,6 @@
 			</view>
 
 			<text class="tiny dim mt-6">停止后 Hub 会显示此节点离线，重启后自动恢复。服务启停只作用于 node 进程，不会改动自启项与配置。</text>
-		</view>
-
-		<view class="card">
-			<view class="switch-row">
-				<view class="switch-text">
-					<text class="row-title">启动时最小化</text>
-					<text class="row-desc">写入 config.toml 的 start_minimized，节点启动时最小化控制台。</text>
-				</view>
-				<switch :checked="!!info.startMinimized" :disabled="busy !== ''" color="#4ADE80" @change="onMinimized" />
-			</view>
-			<view class="switch-foot">
-				<view :class="['badge', info.startMinimized ? 'badge-ok' : 'badge-idle']">
-					<text class="badge-text">{{ info.startMinimized ? '已开启' : '已关闭' }}</text>
-				</view>
-				<text class="switch-foot-text">config.toml</text>
-			</view>
 		</view>
 
 		<view class="card">
@@ -186,6 +232,8 @@
 				busy: '',
 				notice: '',
 				error: '',
+				idleText: '0',
+				delayText: '0',
 				service: {
 					state: 'unknown',
 					pid: 0,
@@ -294,6 +342,13 @@
 			},
 			serviceNoticeTitle() {
 				return this.serviceNoticeOK ? '服务状态' : '操作未完成'
+			},
+			crashPlatformLabel() {
+				const detail = String(this.info.crashRestartDetail || '')
+				if (this.info.crashRestartSupported) {
+					return '当前平台：支持' + (detail ? '（' + detail.replace(/^支持[:：]\s*/, '') + '）' : '')
+				}
+				return '当前平台：不支持' + (detail ? '（' + detail.replace(/^不支持[:：]\s*/, '') + '）' : '')
 			}
 		},
 		mounted() {
@@ -315,12 +370,68 @@
 				this.error = ''
 				try {
 					const r = await callHost('GetStartup')
-					this.info = r || {}
+					this.applyInfo(r || {})
 				} catch (e) {
 					this.error = errorText(e)
 				} finally {
 					this.loading = false
 				}
+			},
+			applyInfo(r) {
+				this.info = r || {}
+				this.idleText = String(typeof this.info.idlePauseMinutes === 'number' ? this.info.idlePauseMinutes : 0)
+				this.delayText = String(typeof this.info.startupDelaySeconds === 'number' ? this.info.startupDelaySeconds : 0)
+			},
+			idleValue() {
+				const n = Number(String(this.idleText || '').trim())
+				return isNaN(n) ? 0 : n
+			},
+			delayValue() {
+				const n = Number(String(this.delayText || '').trim())
+				return isNaN(n) ? 0 : n
+			},
+			async applyPolicy(crashRestart, idleMinutes, delaySeconds, keepText) {
+				if (this.busy) {
+					return
+				}
+				this.busy = 'policy'
+				this.notice = ''
+				try {
+					const r = await callHost('SaveStartupPolicy', crashRestart, idleMinutes, delaySeconds)
+					if (r && r.ok) {
+						this.applyInfo(r)
+					} else {
+						this.info = r || this.info
+						if (!keepText) {
+							this.idleText = String(typeof this.info.idlePauseMinutes === 'number' ? this.info.idlePauseMinutes : idleMinutes)
+							this.delayText = String(typeof this.info.startupDelaySeconds === 'number' ? this.info.startupDelaySeconds : delaySeconds)
+						}
+					}
+					this.notice = (r && r.message) || (r && r.ok ? '已保存启动策略；下次启动生效。' : '保存失败。')
+				} catch (err) {
+					this.notice = errorText(err)
+				} finally {
+					this.busy = ''
+				}
+			},
+			onIdleInput(e) {
+				this.idleText = e && e.detail ? String(e.detail.value || '') : ''
+			},
+			onDelayInput(e) {
+				this.delayText = e && e.detail ? String(e.detail.value || '') : ''
+			},
+			saveIdle() {
+				return this.applyPolicy(!!this.info.crashRestart, this.idleValue(), this.info.startupDelaySeconds, true)
+			},
+			saveDelay() {
+				return this.applyPolicy(!!this.info.crashRestart, this.info.idlePauseMinutes, this.delayValue(), true)
+			},
+			onCrashRestart(e) {
+				if (!this.info.crashRestartSupported || this.busy) {
+					return
+				}
+				const enabled = e && e.detail ? !!e.detail.value : false
+				return this.applyPolicy(enabled, this.idleValue(), this.delayValue(), false)
 			},
 			async onAutostart(e) {
 				if (this.busy || this.info.supported === false) {
@@ -349,8 +460,8 @@
 				this.notice = ''
 				try {
 					const r = await callHost('SetStartMinimized', enabled)
-					this.info = r || {}
-					this.notice = (r && r.message) || (enabled ? '已开启启动时最小化。' : '已关闭启动时最小化。')
+					this.applyInfo(r || {})
+					this.notice = (r && r.message) || (enabled ? '已开启启动后只留托盘。' : '已关闭启动后只留托盘。')
 				} catch (err) {
 					this.error = errorText(err)
 					await this.load()
@@ -554,6 +665,38 @@
 		font-size: 11px;
 		color: #6B6B73;
 		margin-left: 8px;
+	}
+
+	.policy-row {
+		margin-top: 12px;
+		border-top: 1px solid #2D2D34;
+		padding-top: 12px;
+	}
+
+	.policy-input-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		margin-top: 12px;
+	}
+
+	.policy-input-wrap {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.policy-input {
+		width: 96px;
+		text-align: right;
+	}
+
+	.policy-unit {
+		font-size: 12px;
+		color: #9A9AA2;
+		margin-left: 8px;
+		min-width: 30px;
 	}
 
 	.value-row {

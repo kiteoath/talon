@@ -47,7 +47,11 @@ export function GetServiceStatus():Promise<ui.ServiceStatus>;
 
 export function GetStartup():Promise<ui.StartupInfo>;
 
+export function GetUninstallInfo():Promise<ui.UninstallInfo>;
+
 export function GetUpdateMirror():Promise<ui.UpdateMirrorInfo>;
+
+export function GetUpdateOptions():Promise<ui.UpdateOptionsInfo>;
 
 export function GetVersion():Promise<ui.VersionInfo>;
 
@@ -73,6 +77,8 @@ export function RestartService():Promise<ui.ActionResult>;
 
 export function Role():Promise<string>;
 
+export function RunUninstall(arg1:boolean):Promise<ui.ActionResult>;
+
 export function SaveBrowserSettings(arg1:string,arg2:string,arg3:string,arg4:string):Promise<ui.BrowserSettings>;
 
 export function SaveConnection(arg1:string,arg2:string,arg3:string):Promise<ui.SaveResult>;
@@ -89,7 +95,11 @@ export function SaveNodeTags(arg1:Array<string>):Promise<ui.SaveResult>;
 
 export function SaveShellPolicy(arg1:Array<string>,arg2:Array<string>):Promise<ui.CapabilityPolicy>;
 
+export function SaveStartupPolicy(arg1:boolean,arg2:number,arg3:number):Promise<ui.StartupInfo>;
+
 export function SaveUpdateMirror(arg1:string):Promise<ui.UpdateMirrorInfo>;
+
+export function SaveUpdateOptions(arg1:boolean,arg2:string):Promise<ui.UpdateOptionsInfo>;
 
 export function SetAutostart(arg1:boolean):Promise<ui.StartupInfo>;
 

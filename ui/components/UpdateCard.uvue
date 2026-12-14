@@ -1,0 +1,569 @@
+<template>
+	<view class="card update-card">
+		<view class="card-head-row">
+			<view class="card-head-text">
+				<text class="card-title">更新</text>
+				<text class="card-sub">版本检查、更新源与更新渠道</text>
+			</view>
+			<view :class="['badge', updateTone]">
+				<text class="badge-text">{{ updateBadge }}</text>
+			</view>
+		</view>
+
+		<view v-if="error" class="result result-error">
+			<text class="result-title">读取失败</text>
+			<text class="result-msg">{{ error }}</text>
+		</view>
+
+		<view v-if="notice" :class="['result', noticeTone]">
+			<text class="result-msg">{{ notice }}</text>
+		</view>
+
+		<view class="kv">
+			<text class="label">当前版本</text>
+			<text class="value">{{ val(currentVersion) }}</text>
+		</view>
+
+		<text class="row-title mt-10">更新源</text>
+		<view class="seg-row">
+			<view
+				v-for="opt in mirrorOptions"
+				:key="opt.name"
+				:class="['seg-item', opt.current ? 'seg-item-active' : '']"
+				hover-class="seg-hover"
+				@click="selectMirror(opt.name)"
+			>
+				<text :class="['seg-text', opt.current ? 'seg-text-active' : '']">{{ opt.label }}</text>
+			</view>
+		</view>
+		<text class="field-hint">{{ mirrorHint }}</text>
+
+		<text class="row-title mt-10">更新渠道</text>
+		<view class="seg-row">
+			<view
+				v-for="opt in channelOptions"
+				:key="opt.name"
+				:class="['seg-item', opt.current ? 'seg-item-active' : '']"
+				hover-class="seg-hover"
+				@click="selectChannel(opt.name)"
+			>
+				<text :class="['seg-text', opt.current ? 'seg-text-active' : '']">{{ opt.label }}</text>
+			</view>
+		</view>
+		<text class="field-hint">稳定版读 version.json，测试版读 version-beta.json；发布源没有测试版清单时会明确提示，不会回退到稳定版。</text>
+
+		<view class="switch-row mt-10">
+			<view class="switch-text">
+				<text class="row-title">自动检查</text>
+				<text class="row-desc">启动后 30 秒检查一次，有新版只提示不自动装。</text>
+			</view>
+			<switch :checked="!!autoCheckUpdate" :disabled="optionsBusy !== ''" color="#4ADE80" @change="onAutoCheck" />
+		</view>
+		<text class="field-hint">更新源、渠道与自动检查改动即时写入 config.toml，下次启动生效。</text>
+
+		<view class="btn-row mt-10">
+			<view :class="['btn', 'btn-primary', checking ? 'btn-disabled' : '']" hover-class="btn-hover" @click="checkUpdate">
+				<text class="btn-text btn-text-dark">{{ checking ? '检查中…' : '检查更新' }}</text>
+			</view>
+			<view :class="['btn', 'btn-danger', 'btn-gap', (!canApply || applying || checking) ? 'btn-disabled' : '']" hover-class="btn-hover" @click="askUpdate">
+				<text class="btn-text btn-text-danger">{{ applying ? '更新中…' : '执行更新' }}</text>
+			</view>
+		</view>
+
+		<view v-if="updateInfo" class="result-box mt-10">
+			<view class="kv">
+				<text class="label">最新版本</text>
+				<text class="value">{{ val(updateInfo.latest) }}</text>
+			</view>
+			<view class="kv">
+				<text class="label">是否有更新</text>
+				<view class="value-row">
+					<view :class="['badge', updateInfo.available ? 'badge-ok' : 'badge-idle']">
+						<text class="badge-text">{{ updateInfo.available ? '有可用更新' : '当前无可用更新' }}</text>
+					</view>
+				</view>
+			</view>
+			<view class="kv">
+				<text class="label">检查时间</text>
+				<text class="value">{{ val(updateInfo.checkedAt) }}</text>
+			</view>
+			<view class="kv">
+				<text class="label">来源</text>
+				<text class="value mono">{{ sourceLabel }}</text>
+			</view>
+			<view class="kv kv-last">
+				<text class="label">说明</text>
+				<text class="value">{{ val(updateInfo.message) }}</text>
+			</view>
+			<view v-if="updateInfo.notes" class="notes-box">
+				<text class="notes-title">发布说明</text>
+				<text class="notes-text">{{ updateInfo.notes }}</text>
+			</view>
+		</view>
+
+		<view v-if="applying" class="result result-warn mt-10">
+			<text class="result-title">正在执行更新…</text>
+			<text class="result-msg">正在下载并替换程序文件，请勿关闭窗口。</text>
+		</view>
+
+		<view v-if="updateResult" :class="['result', updateResult.ok ? 'result-ok' : 'result-error', 'mt-10']">
+			<text class="result-title">{{ updateResult.ok ? '更新完成' : '更新失败' }}</text>
+			<text class="result-msg">{{ val(updateResult.message) }}</text>
+			<text v-if="updateResult.ok" class="result-detail">版本：{{ val(updateResult.previous) }} → {{ val(updateResult.updated) }}</text>
+		</view>
+
+		<view v-if="showConfirm" class="modal-mask">
+			<view class="modal-card">
+				<text class="modal-title">确认执行更新？</text>
+				<text class="modal-text">{{ confirmText }}</text>
+				<view class="modal-warn">
+					<text class="modal-warn-text">更新会下载新版本并替换程序文件，可能重启节点进程。此操作不可撤销。</text>
+				</view>
+				<view class="modal-actions">
+					<view class="btn" hover-class="btn-hover" @click="cancelUpdate">
+						<text class="btn-text">取消</text>
+					</view>
+					<view class="btn btn-danger" hover-class="btn-hover" @click="confirmUpdate">
+						<text class="btn-text btn-text-danger">确认更新</text>
+					</view>
+				</view>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script>
+	import { callHost, errorText, textOr } from '../lib/host'
+
+	export default {
+		data() {
+			return {
+				currentVersion: '',
+				mirror: 'github',
+				mirrorOptions: [],
+				channel: 'stable',
+				channelOptions: [],
+				autoCheckUpdate: true,
+				optionsBusy: '',
+				checking: false,
+				applying: false,
+				updateInfo: null,
+				updateResult: null,
+				showConfirm: false,
+				notice: '',
+				noticeTone: 'result-ok',
+				error: ''
+			}
+		},
+		computed: {
+			updateBadge() {
+				if (this.checking) {
+					return '检查中…'
+				}
+				if (this.updateInfo && this.updateInfo.available) {
+					return '有可用更新'
+				}
+				if (this.updateInfo) {
+					return '已检查'
+				}
+				return '未检查'
+			},
+			updateTone() {
+				if (this.updateInfo && this.updateInfo.available) {
+					return 'badge-ok'
+				}
+				if (this.updateInfo && this.updateInfo.message && this.updateInfo.message.indexOf('失败') >= 0) {
+					return 'badge-warn'
+				}
+				return 'badge-idle'
+			},
+			canApply() {
+				return !!(this.updateInfo && this.updateInfo.available) && !this.checking && !this.applying
+			},
+			mirrorHint() {
+				return '下载新版本时使用的源。GitHub 附件不限量，AtomGit 国内更快；点击即写入 config.toml。'
+			},
+			sourceLabel() {
+				const info = this.updateInfo || {}
+				const ch = textOr(info.channel, this.channel)
+				const source = textOr(info.source, '—')
+				return source + ' · ' + (ch === 'beta' ? '测试版' : '稳定版')
+			},
+			confirmText() {
+				const latest = this.updateInfo && this.updateInfo.latest ? this.updateInfo.latest : '新版本'
+				return '准备更新到 ' + latest + '。确认后会立即下载并替换当前程序文件。'
+			}
+		},
+		mounted() {
+			this.loadAll()
+		},
+		methods: {
+			val(value) {
+				return textOr(value, '—')
+			},
+			clearNotice() {
+				this.notice = ''
+				this.noticeTone = 'result-ok'
+			},
+			applyMirror(r) {
+				const data = r || {}
+				this.mirror = textOr(data.mirror, 'github')
+				this.mirrorOptions = Array.isArray(data.options) ? data.options : []
+			},
+			applyOptions(r) {
+				const data = r || {}
+				this.autoCheckUpdate = !!data.autoCheckUpdate
+				this.channel = textOr(data.channel, 'stable')
+				this.channelOptions = Array.isArray(data.channels) ? data.channels : []
+				if (data.message && data.ok === false) {
+					this.notice = String(data.message)
+					this.noticeTone = 'result-error'
+				}
+			},
+			async loadAll() {
+				this.error = ''
+				try {
+					const v = await callHost('GetVersion')
+					this.currentVersion = v && v.current ? String(v.current) : ''
+				} catch (e) {
+					this.error = errorText(e)
+				}
+				try {
+					this.applyMirror(await callHost('GetUpdateMirror'))
+				} catch (e) {
+					this.error = errorText(e)
+				}
+				try {
+					this.applyOptions(await callHost('GetUpdateOptions'))
+				} catch (e) {
+					this.error = errorText(e)
+				}
+			},
+			async selectMirror(name) {
+				if (this.optionsBusy !== '') {
+					return
+				}
+				this.optionsBusy = 'mirror'
+				this.clearNotice()
+				try {
+					const r = await callHost('SaveUpdateMirror', name)
+					this.applyMirror(r)
+					if (r && r.mirror === name) {
+						this.notice = r.message || '已保存更新源。'
+						this.noticeTone = 'result-ok'
+					} else {
+						this.notice = (r && r.message) || '保存失败：后端没有确认新的更新源。'
+						this.noticeTone = 'result-error'
+					}
+				} catch (e) {
+					this.notice = '保存失败：' + errorText(e)
+					this.noticeTone = 'result-error'
+				} finally {
+					this.optionsBusy = ''
+				}
+			},
+			async selectChannel(name) {
+				if (this.optionsBusy !== '') {
+					return
+				}
+				this.optionsBusy = 'channel'
+				this.clearNotice()
+				try {
+					const r = await callHost('SaveUpdateOptions', this.autoCheckUpdate, name)
+					this.applyOptions(r)
+					if (r && r.ok) {
+						this.notice = r.message || '已保存更新渠道。'
+						this.noticeTone = 'result-ok'
+					} else {
+						this.notice = (r && r.message) || '保存失败：后端没有确认新的更新渠道。'
+						this.noticeTone = 'result-error'
+					}
+				} catch (e) {
+					this.notice = '保存失败：' + errorText(e)
+					this.noticeTone = 'result-error'
+				} finally {
+					this.optionsBusy = ''
+				}
+			},
+			async onAutoCheck(e) {
+				if (this.optionsBusy !== '') {
+					return
+				}
+				const enabled = !!(e && e.detail && e.detail.value)
+				this.autoCheckUpdate = enabled
+				this.optionsBusy = 'auto'
+				this.clearNotice()
+				try {
+					const r = await callHost('SaveUpdateOptions', enabled, this.channel)
+					this.applyOptions(r)
+					if (r && r.ok) {
+						this.notice = r.message || '已保存自动检查选项。'
+						this.noticeTone = 'result-ok'
+					} else {
+						this.notice = (r && r.message) || '保存失败。'
+						this.noticeTone = 'result-error'
+					}
+				} catch (err) {
+					this.notice = '保存失败：' + errorText(err)
+					this.noticeTone = 'result-error'
+				} finally {
+					this.optionsBusy = ''
+				}
+			},
+			async checkUpdate() {
+				if (this.checking || this.applying) {
+					return
+				}
+				this.checking = true
+				this.clearNotice()
+				this.error = ''
+				try {
+					const info = await callHost('CheckUpdate')
+					this.updateInfo = info || {}
+					this.updateResult = null
+					const msg = textOr(this.updateInfo.message, '')
+					if (msg.indexOf('失败') >= 0 || msg.indexOf('没有测试版清单') >= 0) {
+						this.notice = msg
+						this.noticeTone = 'result-error'
+					}
+				} catch (e) {
+					this.notice = '检查更新失败：' + errorText(e)
+					this.noticeTone = 'result-error'
+				} finally {
+					this.checking = false
+				}
+			},
+			askUpdate() {
+				if (!this.canApply || this.applying) {
+					if (!this.updateInfo || !this.updateInfo.available) {
+						this.notice = '没有可用更新：请先检查更新，确认有新版本后再执行。'
+						this.noticeTone = 'result-error'
+					}
+					return
+				}
+				this.showConfirm = true
+			},
+			cancelUpdate() {
+				this.showConfirm = false
+			},
+			async confirmUpdate() {
+				if (this.applying) {
+					return
+				}
+				this.showConfirm = false
+				this.applying = true
+				this.clearNotice()
+				this.error = ''
+				try {
+					const r = await callHost('ApplyUpdate', true)
+					this.updateResult = r || {}
+					if (!r || !r.ok) {
+						this.error = (r && r.message) || '后端没有返回更新结果。'
+					} else {
+						if (this.updateInfo) {
+							this.updateInfo.available = false
+							this.updateInfo.current = r.updated || this.updateInfo.current
+							this.updateInfo.message = r.message || '更新完成。'
+						}
+						try {
+							const v = await callHost('GetVersion')
+							this.currentVersion = v && v.current ? String(v.current) : this.currentVersion
+						} catch (e) {}
+					}
+				} catch (e) {
+					this.updateResult = {
+						ok: false,
+						message: errorText(e),
+						previous: '',
+						updated: '',
+						nodeRestarted: false
+					}
+					this.error = errorText(e)
+				} finally {
+					this.applying = false
+				}
+			}
+		}
+	}
+</script>
+
+<style>
+	.card-head-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		margin-bottom: 6px;
+	}
+
+	.card-head-text {
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+		padding-right: 10px;
+	}
+
+	.row-title {
+		font-size: 13px;
+		font-weight: 600;
+		color: #E8E8EC;
+	}
+
+	.row-desc {
+		font-size: 11px;
+		color: #9A9AA2;
+		line-height: 17px;
+		margin-top: 3px;
+	}
+
+	.switch-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding-top: 8px;
+		padding-bottom: 4px;
+	}
+
+	.switch-text {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		padding-right: 12px;
+	}
+
+	.seg-row {
+		display: flex;
+		flex-direction: row;
+		margin-top: 6px;
+	}
+
+	.seg-item {
+		flex: 1;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding-top: 8px;
+		padding-bottom: 8px;
+		border-radius: 8px;
+		background-color: #1C1C21;
+		border: 1px solid #34343C;
+		margin-right: 8px;
+	}
+
+	.seg-item-active {
+		background-color: #15251B;
+		border-color: #1F6B3A;
+	}
+
+	.seg-hover {
+		opacity: 0.86;
+	}
+
+	.seg-text {
+		font-size: 12px;
+		color: #B9B9C2;
+	}
+
+	.seg-text-active {
+		color: #4ADE80;
+		font-weight: 600;
+	}
+
+	.value-row {
+		flex: 1;
+		display: flex;
+		flex-direction: row;
+		justify-content: flex-end;
+	}
+
+	.result-box {
+		padding: 10px;
+		border-radius: 8px;
+		background-color: #1C1C21;
+		border: 1px solid #303038;
+	}
+
+	.notes-box {
+		margin-top: 10px;
+		padding: 10px;
+		border-radius: 8px;
+		background-color: #141418;
+		border: 1px solid #2D2D34;
+	}
+
+	.notes-title {
+		font-size: 11px;
+		color: #9A9AA2;
+		margin-bottom: 4px;
+	}
+
+	.notes-text {
+		font-size: 12px;
+		color: #C9C9D1;
+		line-height: 18px;
+		white-space: pre-wrap;
+	}
+
+	.modal-mask {
+		position: fixed;
+		left: 0;
+		top: 0;
+		right: 0;
+		bottom: 0;
+		background-color: rgba(0, 0, 0, 0.68);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		z-index: 999;
+	}
+
+	.modal-card {
+		width: 400px;
+		max-width: 90%;
+		display: flex;
+		flex-direction: column;
+		padding: 20px;
+		border-radius: 14px;
+		background-color: #242428;
+		border: 1px solid #3A3A42;
+	}
+
+	.modal-title {
+		font-size: 18px;
+		font-weight: 700;
+		color: #E8E8EC;
+	}
+
+	.modal-text {
+		font-size: 13px;
+		color: #C9C9D1;
+		line-height: 20px;
+		margin-top: 8px;
+	}
+
+	.modal-warn {
+		margin-top: 12px;
+		padding: 10px;
+		border-radius: 8px;
+		background-color: #2A171A;
+		border: 1px solid #7F1D1D;
+	}
+
+	.modal-warn-text {
+		font-size: 12px;
+		color: #FCA5A5;
+		line-height: 18px;
+	}
+
+	.modal-actions {
+		display: flex;
+		flex-direction: row;
+		justify-content: flex-end;
+		margin-top: 18px;
+	}
+
+	.modal-actions .btn {
+		margin-left: 10px;
+	}
+</style>

@@ -95,12 +95,21 @@ export interface AuditEntry {
 }
 
 export interface StartupInfo {
+	ok: boolean
 	supported: boolean
 	autostartEnabled: boolean
 	autostartMatches: boolean
 	autostartCommand: string
 	expectedCommand: string
+	mechanism?: string
+	mechanismLabel?: string
+	detected?: string
 	startMinimized: boolean
+	crashRestart: boolean
+	crashRestartSupported: boolean
+	crashRestartDetail: string
+	idlePauseMinutes: number
+	startupDelaySeconds: number
 	registryPath: string
 	nodeExe: string
 	message: string
@@ -153,8 +162,33 @@ export interface UpdateInfo {
 	notes: string
 	downloadUrl: string
 	source: string
+	channel: string
 	message: string
 	checkedAt: string
+}
+
+export interface UpdateChannelOption {
+	name: string
+	label: string
+	current: boolean
+}
+
+export interface UpdateOptionsInfo {
+	ok: boolean
+	autoCheckUpdate: boolean
+	channel: string
+	configured: string
+	valid: boolean
+	channels: UpdateChannelOption[]
+	configPath: string
+	message: string
+}
+
+export interface UninstallInfo {
+	available: boolean
+	scriptPath: string
+	mode: string
+	detail: string
 }
 
 export interface UpdateResult {

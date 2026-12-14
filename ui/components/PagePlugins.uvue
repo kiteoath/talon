@@ -10,6 +10,8 @@
 			</view>
 		</view>
 
+		<UpdateCard />
+
 		<view v-if="error" class="result result-error">
 			<text class="result-title">读取失败</text>
 			<text class="result-msg">{{ error }}</text>
@@ -212,18 +214,16 @@
 				<text class="field-hint">下载时优先使用这里；留空则依次读 HTTPS_PROXY、HTTP_PROXY，都没有才直连。</text>
 			</view>
 		</view>
-
-		<UpdateMirrorPicker />
 	</view>
 </template>
 
 <script>
 	import { callHost, errorText, textOr } from '../lib/host'
-	import UpdateMirrorPicker from './UpdateMirrorPicker.uvue'
+	import UpdateCard from './UpdateCard.uvue'
 
 	export default {
 		components: {
-			UpdateMirrorPicker
+			UpdateCard
 		},
 		data() {
 			return {

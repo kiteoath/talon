@@ -94,7 +94,7 @@ Usage:
              [--trusted-proxies 127.0.0.1] [--public-url <url>]
              [--max-output-bytes 67108864] [--max-connections 256]
   talon node [--hub ws://host:port/hub] [--token <string> | --pair <code>]
-             [--data-dir <path>] [--name <string>] [--allow-local-hub]
+             [--data-dir <path>] [--name <string>] [--allow-local-hub] [--delay 0-300]
   talon pair [--data-dir <hub-data-dir>] [--port <port>] [--name <remark>]
   talon cua status [--data-dir <path>] [--cua-driver <path>]
   talon cua daemon start|stop
@@ -275,7 +275,13 @@ func runNode(args []string) int {
 	dataDir := fs.String("data-dir", "", "data directory (default: directory of talon.exe)")
 	name := fs.String("name", "", "node name (default: hostname)")
 	allowLocalHub := fs.Bool("allow-local-hub", false, "allow a node on the same machine as its hub")
+	delay := fs.Int("delay", 0, "startup delay in seconds (0-300)")
 	_ = fs.Parse(args)
+
+	if *delay < 0 || *delay > config.MaxStartupDelaySeconds {
+		fmt.Fprintf(os.Stderr, "talon node: --delay must be between 0 and %d seconds\n", config.MaxStartupDelaySeconds)
+		return 2
+	}
 
 	set := make(map[string]bool)
 	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
@@ -294,6 +300,7 @@ func runNode(args []string) int {
 	// injection; executor never reads config.toml itself.
 	applyNodeBrowserSettings(values, *dataDir)
 	applyNodePolicy(values)
+	applyNodeIdlePolicy(values)
 	if !set["hub"] && values.Hub != "" {
 		*hubURL = values.Hub
 	}
@@ -342,6 +349,7 @@ func runNode(args []string) int {
 		// Exactly once: the poll loop must not turn this into a log flood.
 		log.Print(unconfiguredLogLine)
 	}
+	logCrashRestartPolicy(values, *dataDir)
 
 	ctx, cancel := nodeSignalContext()
 	defer cancel()
@@ -361,8 +369,14 @@ func runNode(args []string) int {
 		State:         initialState,
 	})
 	var restartRequested atomic.Bool
+	if values.AutoCheckUpdate {
+		go autoCheckUpdate(ctx, *dataDir, values, store)
+	}
 
 	business := func() error {
+		if !waitStartupDelay(ctx, *delay) {
+			return nil
+		}
 		// A node that was already configured when it started keeps the legacy
 		// "rejected token is terminal" behavior. A node that became configured
 		// while resident must not lose its tray over a typo: it waits for the
@@ -383,6 +397,7 @@ func runNode(args []string) int {
 				values = next.Values
 				applyNodeBrowserSettings(values, *dataDir)
 				applyNodePolicy(values)
+				applyNodeIdlePolicy(values)
 				configured = true
 				store.Update(func(v *tray.View) {
 					v.State = tray.Connecting
@@ -479,6 +494,7 @@ func runNode(args []string) int {
 			values = next.Values
 			applyNodeBrowserSettings(values, *dataDir)
 			applyNodePolicy(values)
+			applyNodeIdlePolicy(values)
 			store.Update(func(v *tray.View) {
 				v.State = tray.Connecting
 				v.HubURL = hub

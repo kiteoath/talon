@@ -158,6 +158,25 @@ sudo talon doctor --data-dir /var/lib/talon
 
 ## 卸载
 
+### 设置窗口入口
+
+节点设置窗口「关于 → 危险操作 → 卸载 Talon」提供图形化卸载入口（安装器提供
+卸载脚本时才会显示按钮；绿色安装找不到脚本时只提示手工删除安装目录，不显示
+假按钮）：
+
+1. 第一次确认说明影响：删除程序文件、自启项、快捷方式并停止节点；默认保留
+   `config.toml` 与 `logs/`，可选择「同时删除配置与日志」。
+2. 第二次确认要求输入节点名或 `DELETE` 才会继续。
+3. 实际卸载走安装器自带的卸载路径，不在 UI 里直接删文件：
+   - Windows：以脱离进程树的方式调用安装目录的 `uninstall-windows.ps1`
+     （必要时传 `-PurgeData`），设置窗口可能随后被关闭；
+   - Linux（.deb）：`systemctl stop talon-node && apt remove talon`（不保留数据时
+     用 `apt purge talon`）；
+   - Linux（tar.gz 安装）：停止/禁用 `talon-node`、移除自启项与
+     `/usr/local/bin/talon`；未检测到安装目录时提示手工卸载。
+
+### 手工卸载
+
 Windows：
 
 ```powershell

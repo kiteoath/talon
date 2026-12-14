@@ -37,6 +37,20 @@ type Values struct {
 	PairCode       string
 	StartMinimized bool
 
+	// Startup policy keys. start_minimized is the single config key for the
+	// "minimize to tray" option; there is deliberately no minimize_to_tray key.
+	//   CrashRestart: false by default (set by SaveStartupPolicy).
+	//   IdlePauseMinutes: 0 or negative disables the idle pause.
+	//   StartupDelaySeconds: 0-300; out-of-range saves are rejected.
+	CrashRestart        bool `toml:"crash_restart"`
+	IdlePauseMinutes    int  `toml:"idle_pause_minutes"`
+	StartupDelaySeconds int  `toml:"startup_delay_seconds"`
+
+	// Update options. AutoCheckUpdate defaults to true when the key is absent.
+	// UpdateChannel is "stable" (version.json) or "beta" (version-beta.json).
+	AutoCheckUpdate bool   `toml:"auto_check_update"`
+	UpdateChannel   string `toml:"update_channel"`
+
 	// BrowserExecutable is the optional `browser_executable` setting. An empty
 	// value means "auto-detect". A non-empty value is authoritative: if the
 	// file disappears later, launch fails instead of silently falling back.
@@ -132,6 +146,8 @@ func Load(dataDir string) (Values, error) {
 			v.AutoReconnect = true
 			v.TLSMode = TLSModeStrict
 			v.Tags = []string{}
+			v.AutoCheckUpdate = true
+			v.UpdateChannel = UpdateChannelStable
 			return v, nil
 		}
 		return v, err
@@ -142,6 +158,8 @@ func Load(dataDir string) (Values, error) {
 	content := strings.TrimPrefix(string(data), "\ufeff")
 	// auto_reconnect defaults to true; only an explicit `false` disables it.
 	autoReconnect := true
+	// auto_check_update defaults to true as well.
+	autoCheckUpdate := true
 	for _, line := range strings.Split(content, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -183,6 +201,25 @@ func Load(dataDir string) (Values, error) {
 			v.PairCode = val
 		case "start_minimized":
 			v.StartMinimized = strings.EqualFold(strings.TrimSpace(val), "true")
+		case "crash_restart":
+			v.CrashRestart = strings.EqualFold(strings.TrimSpace(val), "true")
+		case "idle_pause_minutes":
+			if n, err := strconv.Atoi(strings.TrimSpace(val)); err == nil {
+				v.IdlePauseMinutes = NormalizeIdlePauseMinutes(n)
+			}
+		case "startup_delay_seconds":
+			if n, err := strconv.Atoi(strings.TrimSpace(val)); err == nil {
+				v.StartupDelaySeconds = NormalizeStartupDelaySeconds(n)
+			}
+		case "auto_check_update":
+			rawBool := strings.ToLower(strings.TrimSpace(val))
+			if rawBool == "false" {
+				autoCheckUpdate = false
+			} else if rawBool == "true" {
+				autoCheckUpdate = true
+			}
+		case "update_channel":
+			v.UpdateChannel = strings.ToLower(strings.TrimSpace(val))
 		case "browser_executable":
 			v.BrowserExecutable = strings.TrimSpace(val)
 		case "browser_profile_dir":
@@ -232,6 +269,10 @@ func Load(dataDir string) (Values, error) {
 		}
 	}
 	v.AutoReconnect = autoReconnect
+	v.AutoCheckUpdate = autoCheckUpdate
+	if v.UpdateChannel == "" {
+		v.UpdateChannel = UpdateChannelStable
+	}
 	if v.TLSMode == "" {
 		v.TLSMode = TLSModeStrict
 	}
@@ -413,6 +454,10 @@ func SaveHub(dataDir, nodeToken string) error {
 		fmt.Fprintf(&b, "tags = [%s]\n", quoteList(existing.Tags))
 	}
 	writeConnectionOptionLines(&b, existing)
+	// Startup policy and update options are node-side too; a hub rewrite must
+	// not erase them when both roles share one data directory.
+	writeStartupPolicyLines(&b, existing)
+	writeUpdateOptionsLines(&b, existing)
 	// Capability policy is node-side, but a hub sharing the data directory must
 	// not erase the operator's settings either.
 	writePolicyLines(&b, existing.DisabledCaps, existing.ShellAllowlist, existing.ShellDenylist,
@@ -513,6 +558,41 @@ func SaveNode(dataDir string, v Values) error {
 	}
 	if v.StartMinimized {
 		b.WriteString("start_minimized = true\n")
+	}
+	// New startup-policy fields follow the same "zero values preserve the
+	// existing key" convention as browser_*: connection/pair saves construct
+	// Values without them and must not reset the operator's choices.
+	crashRestart := v.CrashRestart || existing.CrashRestart
+	if crashRestart {
+		b.WriteString("crash_restart = true\n")
+	}
+	idlePause := NormalizeIdlePauseMinutes(v.IdlePauseMinutes)
+	if idlePause == 0 {
+		idlePause = existing.IdlePauseMinutes
+	}
+	if idlePause > 0 {
+		fmt.Fprintf(&b, "idle_pause_minutes = %d\n", idlePause)
+	}
+	startupDelay := v.StartupDelaySeconds
+	if startupDelay == 0 {
+		startupDelay = existing.StartupDelaySeconds
+	}
+	if err := ValidateStartupDelaySeconds(startupDelay); err != nil {
+		return err
+	}
+	if startupDelay > 0 {
+		fmt.Fprintf(&b, "startup_delay_seconds = %d\n", startupDelay)
+	}
+	autoCheck := v.AutoCheckUpdate || existing.AutoCheckUpdate
+	if !autoCheck {
+		b.WriteString("auto_check_update = false\n")
+	}
+	updateChannel := strings.ToLower(strings.TrimSpace(v.UpdateChannel))
+	if updateChannel == "" {
+		updateChannel = strings.ToLower(strings.TrimSpace(existing.UpdateChannel))
+	}
+	if updateChannel != "" {
+		fmt.Fprintf(&b, "update_channel = %s\n", strconv.Quote(updateChannel))
 	}
 	// Match start_minimized's style: zero values are omitted entirely rather
 	// than written as empty/false. Existing browser choices are preserved when

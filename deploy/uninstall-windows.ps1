@@ -18,7 +18,7 @@ function Say($msg) { Write-Host $msg }
 Say ("卸载目录：{0}" -f $InstallDir)
 
 # ---- 停进程 ----
-$procs = Get-CimInstance Win32_Process -Filter "Name='talon.exe'" -ErrorAction SilentlyContinue |
+$procs = Get-CimInstance Win32_Process -Filter "Name='talon.exe' OR Name='talond.exe' OR Name='talon-ui.exe'" -ErrorAction SilentlyContinue |
   Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($InstallDir, [StringComparison]::OrdinalIgnoreCase) }
 if ($procs) {
   Say "停止正在运行的 Talon…"

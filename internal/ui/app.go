@@ -64,6 +64,11 @@ type Core struct {
 	stopServiceFn  func(proc serviceProcess) error
 	startServiceFn func(exe string, args []string, dir string, env []string) (int, error)
 	stopTimeout    time.Duration
+
+	// startUninstallFn is executor.StartDetached in production. Tests replace
+	// it so RunUninstall can inspect the detached command without running the
+	// uninstall script for real.
+	startUninstallFn func(exe string, args []string, dir string, env []string) (int, error)
 }
 
 // NewCore creates a backend rooted at dataDir.
@@ -1002,35 +1007,47 @@ func (c *Core) SaveExecPolicy(timeoutSeconds int, allowElevated bool) Capability
 
 // StartupInfo backs the 启动 page.
 type StartupInfo struct {
-	Supported          bool   `json:"supported"`
-	AutostartEnabled   bool   `json:"autostartEnabled"`
-	AutostartMatches   bool   `json:"autostartMatches"`
-	AutostartCommand   string `json:"autostartCommand"`
-	ExpectedCommand    string `json:"expectedCommand"`
-	Mechanism          string `json:"mechanism"`
-	MechanismLabel     string `json:"mechanismLabel"`
-	Detected           string `json:"detected"`
-	StartMinimized     bool   `json:"startMinimized"`
-	RegistryPath       string `json:"registryPath"`
-	NodeExe            string `json:"nodeExe"`
-	Message            string `json:"message"`
-	SettingsFile       string `json:"settingsFile"`
-	AutostartValueName string `json:"autostartValueName"`
+	OK                    bool   `json:"ok"`
+	Supported             bool   `json:"supported"`
+	AutostartEnabled      bool   `json:"autostartEnabled"`
+	AutostartMatches      bool   `json:"autostartMatches"`
+	AutostartCommand      string `json:"autostartCommand"`
+	ExpectedCommand       string `json:"expectedCommand"`
+	Mechanism             string `json:"mechanism"`
+	MechanismLabel        string `json:"mechanismLabel"`
+	Detected              string `json:"detected"`
+	StartMinimized        bool   `json:"startMinimized"`
+	CrashRestart          bool   `json:"crashRestart"`
+	CrashRestartSupported bool   `json:"crashRestartSupported"`
+	CrashRestartDetail    string `json:"crashRestartDetail"`
+	IdlePauseMinutes      int    `json:"idlePauseMinutes"`
+	StartupDelaySeconds   int    `json:"startupDelaySeconds"`
+	RegistryPath          string `json:"registryPath"`
+	NodeExe               string `json:"nodeExe"`
+	Message               string `json:"message"`
+	SettingsFile          string `json:"settingsFile"`
+	AutostartValueName    string `json:"autostartValueName"`
 }
 
 // GetStartup reads the platform autostart state and the UI preference file.
 // Supported is decided entirely by the platform implementation: Linux probes
 // every mechanism it knows about, Windows uses the Run key.
 func (c *Core) GetStartup() StartupInfo {
-	expected, nodeExe, expectedErr := c.autostartCommand()
-	info := c.platformAutostartStatus(expected)
-	info.ExpectedCommand = expected
+	base, nodeExe, expectedErr := c.autostartCommand()
+	info := c.platformAutostartStatus(base)
+	if strings.TrimSpace(info.ExpectedCommand) == "" {
+		info.ExpectedCommand = base
+	}
 	info.NodeExe = nodeExe
 	info.RegistryPath = `HKCU\` + RegistryRunPath
 	info.SettingsFile = config.Path(c.DataDir)
 	info.AutostartValueName = AutostartValue
 	values, _ := config.Load(c.DataDir)
 	info.StartMinimized = values.StartMinimized
+	info.CrashRestart = values.CrashRestart
+	info.IdlePauseMinutes = config.NormalizeIdlePauseMinutes(values.IdlePauseMinutes)
+	info.StartupDelaySeconds = config.NormalizeStartupDelaySeconds(values.StartupDelaySeconds)
+	info.CrashRestartSupported, info.CrashRestartDetail = c.crashRestartSupport(info)
 	if expectedErr != nil {
 		info.Supported = false
 		info.Message = expectedErr.Error()
@@ -1040,11 +1057,18 @@ func (c *Core) GetStartup() StartupInfo {
 
 // SetAutostart writes or deletes the platform autostart entry.
 func (c *Core) SetAutostart(enabled bool) StartupInfo {
+	base, _, err := c.autostartCommand()
+	if err != nil {
+		info := c.GetStartup()
+		info.OK = false
+		info.Message = err.Error()
+		return info
+	}
 	info := c.GetStartup()
 	if !info.Supported {
 		return info
 	}
-	if err := c.platformSetAutostart(enabled, info.ExpectedCommand); err != nil {
+	if err := c.platformSetAutostart(enabled, base); err != nil {
 		info.Message = err.Error()
 		return info
 	}
@@ -1068,28 +1092,71 @@ func (c *Core) SetAutostart(enabled bool) StartupInfo {
 	return info
 }
 
-// SetStartMinimized stores start_minimized in config.toml. `talon node` reads
-// it at startup and minimises its console window; the HKCU Run command itself
-// stays exactly as required by the task.
+// SetStartMinimized stores start_minimized in config.toml. This is the single
+// key behind the "启动后只留托盘" option; no minimize_to_tray key is added.
 func (c *Core) SetStartMinimized(enabled bool) StartupInfo {
 	values, _ := config.Load(c.DataDir)
-	if strings.TrimSpace(values.Hub) == "" || strings.TrimSpace(values.Token) == "" {
-		info := c.GetStartup()
-		info.Message = "请先在「连接」页填写 Hub 地址和令牌，再设置启动选项。"
-		return info
-	}
 	values.StartMinimized = enabled
-	if err := config.SaveNode(c.DataDir, values); err != nil {
+	if err := config.SaveStartupPolicy(c.DataDir, values); err != nil {
 		info := c.GetStartup()
+		info.OK = false
 		info.Message = "保存设置失败：" + err.Error()
 		return info
 	}
 	info := c.GetStartup()
+	info.OK = true
 	if enabled {
-		info.Message = "已保存：登录启动节点时最小化控制台窗口。"
+		info.Message = "已保存：启动后只留托盘，不弹出设置窗口；下次启动生效。"
 	} else {
-		info.Message = "已保存：登录启动节点时正常显示控制台。"
+		info.Message = "已保存：启动时正常显示；下次启动生效。"
 	}
+	return info
+}
+
+// SaveStartupPolicy writes crash_restart, idle_pause_minutes and
+// startup_delay_seconds immediately. startup_delay_seconds outside 0-300 is
+// rejected before config.toml is touched; a negative idle value is stored as 0.
+// When autostart is already enabled the platform entry is refreshed so the next
+// login uses the new delay/restart policy.
+func (c *Core) SaveStartupPolicy(crashRestart bool, idlePauseMinutes, startupDelaySeconds int) StartupInfo {
+	if err := config.ValidateStartupDelaySeconds(startupDelaySeconds); err != nil {
+		info := c.GetStartup()
+		info.OK = false
+		info.Message = "保存失败：" + err.Error() + "；配置未修改。"
+		return info
+	}
+	current := c.GetStartup()
+	if crashRestart && !current.CrashRestartSupported && !current.CrashRestart {
+		current.OK = false
+		current.Message = "当前平台不支持自动重启：" + current.CrashRestartDetail
+		return current
+	}
+	values, err := config.Load(c.DataDir)
+	if err != nil {
+		info := c.GetStartup()
+		info.OK = false
+		info.Message = "读取 config.toml 失败：" + err.Error()
+		return info
+	}
+	values.CrashRestart = crashRestart
+	values.IdlePauseMinutes = config.NormalizeIdlePauseMinutes(idlePauseMinutes)
+	values.StartupDelaySeconds = startupDelaySeconds
+	if err := config.SaveStartupPolicy(c.DataDir, values); err != nil {
+		info := c.GetStartup()
+		info.OK = false
+		info.Message = "保存失败：" + err.Error()
+		return info
+	}
+	// Refresh an already-enabled autostart entry so delay/restart changes are
+	// reflected in the actual Run value / systemd unit, not only in config.
+	if base, _, err := c.autostartCommand(); err == nil {
+		if refreshed := c.GetStartup(); refreshed.Supported && refreshed.AutostartEnabled {
+			_ = c.platformSetAutostart(true, base)
+		}
+	}
+	info := c.GetStartup()
+	info.OK = true
+	info.Message = "已保存启动策略；下次启动生效。"
 	return info
 }
 

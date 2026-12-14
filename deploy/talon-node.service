@@ -8,7 +8,7 @@ Wants=network-online.target
 Type=simple
 # 凭据放 config.toml（600），命令行只给目录 —— 避免令牌出现在 ps / journal 里
 ExecStart=/opt/talon/talon node --data-dir /var/lib/talon
-Restart=always
+Restart=on-failure
 RestartSec=5s
 KillMode=mixed
 TimeoutStopSec=10s

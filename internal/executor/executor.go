@@ -139,6 +139,19 @@ func runJSON(fn func(json.RawMessage) (any, error), raw json.RawMessage, sink fu
 // with writerSet; the other capabilities call it once), but different Runs may
 // call their sinks concurrently.
 func Run(ctx context.Context, action string, raw json.RawMessage, sink func(Chunk)) (Result, error) {
+	// Idle pause is enforced before dispatch. sys.info is the documented wake
+	// path: it is always accepted and refreshes the timestamp; every other
+	// action is rejected after the configured idle window.
+	now := time.Now()
+	if action == "sys.info" {
+		lastActivityUnixNanos.Store(now.UnixNano())
+	} else if idlePauseActive(now) {
+		writeExecutorError(sink, ErrIdlePaused)
+		return Result{ExitCode: 1}, ErrIdlePaused
+	} else {
+		lastActivityUnixNanos.Store(now.UnixNano())
+	}
+
 	// Capability policy is enforced before dispatch for every implementation.
 	// A per-call policy in ctx wins; otherwise the process-wide one installed
 	// from config.toml (SetPolicy) applies.

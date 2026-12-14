@@ -744,6 +744,7 @@ export namespace ui {
 	    }
 	}
 	export class StartupInfo {
+	    ok: boolean;
 	    supported: boolean;
 	    autostartEnabled: boolean;
 	    autostartMatches: boolean;
@@ -753,6 +754,11 @@ export namespace ui {
 	    mechanismLabel: string;
 	    detected: string;
 	    startMinimized: boolean;
+	    crashRestart: boolean;
+	    crashRestartSupported: boolean;
+	    crashRestartDetail: string;
+	    idlePauseMinutes: number;
+	    startupDelaySeconds: number;
 	    registryPath: string;
 	    nodeExe: string;
 	    message: string;
@@ -765,6 +771,7 @@ export namespace ui {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ok = source["ok"];
 	        this.supported = source["supported"];
 	        this.autostartEnabled = source["autostartEnabled"];
 	        this.autostartMatches = source["autostartMatches"];
@@ -774,6 +781,11 @@ export namespace ui {
 	        this.mechanismLabel = source["mechanismLabel"];
 	        this.detected = source["detected"];
 	        this.startMinimized = source["startMinimized"];
+	        this.crashRestart = source["crashRestart"];
+	        this.crashRestartSupported = source["crashRestartSupported"];
+	        this.crashRestartDetail = source["crashRestartDetail"];
+	        this.idlePauseMinutes = source["idlePauseMinutes"];
+	        this.startupDelaySeconds = source["startupDelaySeconds"];
 	        this.registryPath = source["registryPath"];
 	        this.nodeExe = source["nodeExe"];
 	        this.message = source["message"];
@@ -813,6 +825,40 @@ export namespace ui {
 	        this.message = source["message"];
 	    }
 	}
+	export class UninstallInfo {
+	    available: boolean;
+	    scriptPath: string;
+	    mode: string;
+	    detail: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new UninstallInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.available = source["available"];
+	        this.scriptPath = source["scriptPath"];
+	        this.mode = source["mode"];
+	        this.detail = source["detail"];
+	    }
+	}
+	export class UpdateChannelOption {
+	    name: string;
+	    label: string;
+	    current: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new UpdateChannelOption(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.label = source["label"];
+	        this.current = source["current"];
+	    }
+	}
 	export class UpdateInfo {
 	    current: string;
 	    latest: string;
@@ -821,6 +867,7 @@ export namespace ui {
 	    notes: string;
 	    downloadUrl: string;
 	    source: string;
+	    channel: string;
 	    message: string;
 	    checkedAt: string;
 	
@@ -837,6 +884,7 @@ export namespace ui {
 	        this.notes = source["notes"];
 	        this.downloadUrl = source["downloadUrl"];
 	        this.source = source["source"];
+	        this.channel = source["channel"];
 	        this.message = source["message"];
 	        this.checkedAt = source["checkedAt"];
 	    }
@@ -898,6 +946,50 @@ export namespace ui {
 		}
 	}
 	
+	export class UpdateOptionsInfo {
+	    ok: boolean;
+	    autoCheckUpdate: boolean;
+	    channel: string;
+	    configured: string;
+	    valid: boolean;
+	    channels: UpdateChannelOption[];
+	    configPath: string;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new UpdateOptionsInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ok = source["ok"];
+	        this.autoCheckUpdate = source["autoCheckUpdate"];
+	        this.channel = source["channel"];
+	        this.configured = source["configured"];
+	        this.valid = source["valid"];
+	        this.channels = this.convertValues(source["channels"], UpdateChannelOption);
+	        this.configPath = source["configPath"];
+	        this.message = source["message"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class UpdateResult {
 	    ok: boolean;
 	    message: string;

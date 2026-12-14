@@ -157,6 +157,55 @@ auto_reconnect = true
 - 关闭窗口时，如果仍有草稿，Wails 会弹出「有未保存的改动，确定关闭？」。
 - 草稿不落盘：重开窗口后不会出现上次遗留的脏数据。
 
+**启动页 → 启动策略**
+
+`config.toml` 启动策略：
+
+```toml
+crash_restart = false         # 进程异常退出（非 0）后自动重启；正常退出（0）不重启
+start_minimized = true        # 启动后只留托盘，不弹出设置窗口（唯一配置键）
+idle_pause_minutes = 0        # 空闲多少分钟暂停接受新调用，0/负数 = 不暂停
+startup_delay_seconds = 0     # 开机后延迟多少秒启动，范围 0-300
+```
+
+- 「启动后只留托盘」复用已有的 `start_minimized`，**没有** `minimize_to_tray` 配置键。
+- `crash_restart` 不是 `restart=always`：只区分退出码，非 0 重启、0 不重启。
+  - Linux 的 systemd 单元写 `Restart=on-failure`（关闭时 `Restart=no`）；
+    XDG/cron/profile 等没有监管者的自启机制无法区分退出码，UI 会明确显示
+    「当前平台：不支持（原因）」，不会假装支持。
+  - Windows 自启在开启该选项时由 `Run\TalonNode` 启动守护脚本
+    `<data-dir>/talon-node-supervisor.ps1`：节点退出码非 0 时 5 秒后重启，
+    退出码 0 时停止；关闭该选项时恢复直接启动节点。
+- `idle_pause_minutes` 超时后，非 `sys.info` 调用会返回
+  `idle paused, wake by any sys.info call`；`sys.info` 始终可用并刷新最后调用
+  时间，从而唤醒节点。
+- `startup_delay_seconds` 校验 `0-300`，越界保存会被拒绝且不修改配置文件。
+  Windows 自启命令追加 `--delay N`；Linux systemd 单元使用
+  `ExecStartPre=/bin/sleep N`，其它 Linux 自启机制追加 `--delay N`。
+  `talon node --delay N` 在启动连接前等待，可被信号取消。
+- 启动页每一项改动即时写入 `config.toml`，并提示「下次启动生效」。
+
+**插件页 → 更新 / 关于页 → 更新**
+
+更新选项：
+
+```toml
+auto_check_update = true      # 节点启动 30 秒后异步检查一次更新
+update_channel = "stable"     # stable | beta
+```
+
+- `auto_check_update = true` 时，节点启动 30 秒后异步检查一次更新，不阻塞
+  连接、不自动安装；发现新版本只写日志并在托盘 tooltip/状态行提示。
+- `update_channel = "stable"` 读取 `version.json`；
+  `update_channel = "beta"` 读取 `version-beta.json`。发布源没有测试版清单时
+  会明确提示「当前发布源没有测试版清单」，**不会**静默回退到 `stable`。
+- `update_mirror`（`github` / `atomgit`）与渠道正交：渠道决定读哪个清单，
+  镜像决定从哪个站点读；CLI `talon update --check` 和节点自动检查都遵守两者。
+- 「插件」页顶部集中了「更新」卡片：当前版本、更新源（GitHub / AtomGit）、
+  更新渠道（稳定版 / 测试版）、自动检查开关、检查更新 / 执行更新与最近一次
+  检查结果。关于页保留检查更新 / 执行更新快捷操作，并注明
+  「更新源与渠道在「插件」页设置」。
+
 ## 未配置时的行为
 
 `talon node` 不再因为缺少 `hub` / `token` 直接退出，而是进入**待配置**状态：

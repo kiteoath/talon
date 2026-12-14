@@ -300,7 +300,7 @@ if [ "$NO_START" = "1" ] && [ "$UPGRADE" != 1 ]; then
 else
   say "[3/5] 停掉旧进程"
   if [ "$UPGRADE" = 1 ] && command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
-    # 必须先停服务：Restart=always 会在换文件期间把旧版本拉起来。
+    # 必须先停服务：Restart=on-failure 会在换文件期间把旧版本拉起来。
     systemctl stop talon-node >/dev/null 2>&1 || true
     sleep 1
   fi
@@ -351,7 +351,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 ExecStart=$BIN_PATH node --data-dir $DATA_DIR
-Restart=always
+Restart=on-failure
 RestartSec=5s
 KillMode=mixed
 TimeoutStopSec=10s

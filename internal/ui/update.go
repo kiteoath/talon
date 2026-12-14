@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"talon/internal/config"
 	"talon/internal/protocol"
 )
 
@@ -24,6 +25,7 @@ type UpdateInfo struct {
 	Notes       string `json:"notes"`
 	DownloadURL string `json:"downloadUrl"`
 	Source      string `json:"source"`
+	Channel     string `json:"channel"`
 	Message     string `json:"message"`
 	CheckedAt   string `json:"checkedAt"`
 }
@@ -60,11 +62,17 @@ func (c *Core) updateBase() string {
 // If the manifest is absent, the check stays honest: it confirms the installer
 // exists but refuses to guess a version from the binary.
 func (c *Core) CheckUpdate() UpdateInfo {
+	values, _ := config.Load(c.DataDir)
+	channel, known := config.ParseUpdateChannel(values.UpdateChannel)
 	info := UpdateInfo{
 		Current:   protocol.Version,
+		Channel:   channel,
 		CheckedAt: time.Now().Format("2006-01-02 15:04:05"),
 	}
-	manifest, source, note, err := c.lookupManifest()
+	if !known {
+		info.Message = fmt.Sprintf("update_channel 的值 %q 不认识，已按 stable 处理。", strings.TrimSpace(values.UpdateChannel))
+	}
+	manifest, source, note, err := c.lookupManifest(channel)
 	if err != nil {
 		info.Message = "检查更新失败：" + err.Error()
 		return info
@@ -92,11 +100,27 @@ func (c *Core) CheckUpdate() UpdateInfo {
 	return info
 }
 
-func (c *Core) lookupManifest() (remoteManifest, string, string, error) {
+func (c *Core) lookupManifest(channel string) (remoteManifest, string, string, error) {
 	base := c.updateBase()
 	client := c.HTTP
 	if client == nil {
 		client = &http.Client{Timeout: 20 * time.Second}
+	}
+	if channel == config.UpdateChannelBeta {
+		// Beta reads version-beta.json only. A missing beta manifest is
+		// reported honestly; it never falls back to the stable manifest.
+		const name = "version-beta.json"
+		m, ok, err := c.fetchJSONManifest(client, base+name)
+		if err != nil {
+			return remoteManifest{}, "", "", err
+		}
+		if !ok {
+			return remoteManifest{}, name, "当前发布源没有测试版清单（" + name + "）。", nil
+		}
+		if m.URL == "" {
+			m.URL = base + "talon-win-amd64.exe"
+		}
+		return m, name, "", nil
 	}
 
 	// 1. version.json

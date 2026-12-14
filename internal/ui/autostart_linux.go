@@ -12,6 +12,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"talon/internal/config"
 )
 
 const (
@@ -53,11 +55,48 @@ type autostartCandidate struct {
 // platformAutostartStatus probes the host on every call. Supported is left
 // exactly as detection decided: the UI must be able to disable the switch.
 func (c *Core) platformAutostartStatus(expected string) StartupInfo {
-	return linuxAutostartStatus(realAutostartEnv(), expected)
+	values, _ := config.Load(c.DataDir)
+	return linuxAutostartStatusWithPolicy(realAutostartEnv(), expected, linuxAutostartPolicyFromValues(values))
 }
 
 func (c *Core) platformSetAutostart(enabled bool, expected string) error {
-	return setLinuxAutostart(realAutostartEnv(), enabled, expected)
+	values, _ := config.Load(c.DataDir)
+	return setLinuxAutostartWithPolicy(realAutostartEnv(), enabled, expected,
+		linuxAutostartPolicyFromValues(values))
+}
+
+// autostartPolicy carries the startup policy into the Linux autostart writers.
+// systemd units encode crash_restart as Restart=on-failure and startup delay as
+// ExecStartPre=/bin/sleep; mechanisms without a supervisor (XDG/cron/profile)
+// cannot distinguish exit codes and pass --delay to the node instead.
+type linuxAutostartPolicy struct {
+	CrashRestart bool
+	DelaySeconds int
+}
+
+func linuxAutostartPolicyFromValues(values config.Values) linuxAutostartPolicy {
+	return linuxAutostartPolicy{
+		CrashRestart: values.CrashRestart,
+		DelaySeconds: config.NormalizeStartupDelaySeconds(values.StartupDelaySeconds),
+	}
+}
+
+func (c *Core) platformCrashRestartSupport(info StartupInfo) (bool, string) {
+	switch info.Mechanism {
+	case "systemd-user", "systemd-system":
+		if info.Supported {
+			return true, "支持：systemd 单元使用 Restart=on-failure，非 0 退出自动重启，正常退出（0）不重启。"
+		}
+	case "none", "":
+		return false, "不支持：未检测到可用的 systemd 自启机制，当前平台无法区分退出码。"
+	default:
+		label := info.MechanismLabel
+		if strings.TrimSpace(label) == "" {
+			label = info.Mechanism
+		}
+		return false, "不支持：当前自启机制（" + label + "）无法区分退出码；需要 systemd 单元。"
+	}
+	return false, "不支持：当前平台无法区分退出码。"
 }
 
 // detectAutostart returns one candidate per mechanism, highest priority first.
@@ -255,6 +294,10 @@ func unsupportedAutostartMessage(candidates []autostartCandidate) string {
 }
 
 func linuxAutostartStatus(env autostartEnv, expected string) StartupInfo {
+	return linuxAutostartStatusWithPolicy(env, expected, linuxAutostartPolicy{CrashRestart: true})
+}
+
+func linuxAutostartStatusWithPolicy(env autostartEnv, expected string, policy linuxAutostartPolicy) StartupInfo {
 	candidates := detectAutostart(env)
 	selected := selectAutostart(candidates)
 	info := StartupInfo{
@@ -282,10 +325,17 @@ func linuxAutostartStatus(env autostartEnv, expected string) StartupInfo {
 	}
 	info.Message = strings.Join(notes, "；")
 
+	// systemd puts the delay in ExecStartPre and keeps ExecStart as the base
+	// command; other mechanisms append --delay to the node command itself.
+	effective := expected
+	if selected.Kind != "systemd-user" && selected.Kind != "systemd-system" {
+		effective = appendDelayArg(expected, policy.DelaySeconds)
+	}
+	info.ExpectedCommand = effective
 	command, enabled := readAutostartState(env, selected.Kind)
 	info.AutostartCommand = command
 	info.AutostartEnabled = enabled
-	info.AutostartMatches = enabled && commandMatches(command, expected)
+	info.AutostartMatches = enabled && commandMatches(command, effective)
 	return info
 }
 
@@ -328,6 +378,10 @@ func readAutostartState(env autostartEnv, kind string) (string, bool) {
 }
 
 func setLinuxAutostart(env autostartEnv, enabled bool, command string) error {
+	return setLinuxAutostartWithPolicy(env, enabled, command, linuxAutostartPolicy{CrashRestart: true})
+}
+
+func setLinuxAutostartWithPolicy(env autostartEnv, enabled bool, command string, policy linuxAutostartPolicy) error {
 	candidates := detectAutostart(env)
 	selected := selectAutostart(candidates)
 	if !selected.Available {
@@ -335,18 +389,23 @@ func setLinuxAutostart(env autostartEnv, enabled bool, command string) error {
 	}
 	switch selected.Kind {
 	case "systemd-user", "systemd-system":
-		return setSystemdAutostart(env, selected.Kind, enabled, command)
+		return setSystemdAutostartWithPolicy(env, selected.Kind, enabled, command, policy)
 	case "xdg-autostart":
-		return setXDGAutostart(env, enabled, command)
+		return setXDGAutostart(env, enabled, appendDelayArg(command, policy.DelaySeconds))
 	case "cron":
-		return setCronAutostart(env, enabled, command)
+		return setCronAutostart(env, enabled, appendDelayArg(command, policy.DelaySeconds))
 	case "profile":
-		return setProfileAutostart(env, enabled, command)
+		return setProfileAutostart(env, enabled, appendDelayArg(command, policy.DelaySeconds))
 	}
 	return fmt.Errorf("不支持的自启机制 %q", selected.Kind)
 }
 
 func setSystemdAutostart(env autostartEnv, kind string, enabled bool, command string) error {
+	return setSystemdAutostartWithPolicy(env, kind, enabled, command,
+		linuxAutostartPolicy{CrashRestart: true})
+}
+
+func setSystemdAutostartWithPolicy(env autostartEnv, kind string, enabled bool, command string, policy linuxAutostartPolicy) error {
 	user := kind == "systemd-user"
 	dir := "/etc/systemd/system"
 	if user {
@@ -364,7 +423,7 @@ func setSystemdAutostart(env autostartEnv, kind string, enabled bool, command st
 		if user {
 			wantedBy = "default.target"
 		}
-		if _, err := writeIfChanged(env, unitPath, []byte(systemdUnitContent(command, wantedBy)), 0o644); err != nil {
+		if _, err := writeIfChanged(env, unitPath, []byte(systemdUnitContentWithPolicy(command, wantedBy, policy)), 0o644); err != nil {
 			return fmt.Errorf("写入 systemd 单元失败：%w", err)
 		}
 		if _, err := systemctl("daemon-reload"); err != nil {
@@ -475,6 +534,18 @@ func xdgAutostartDir(env autostartEnv) string {
 }
 
 func systemdUnitContent(command, wantedBy string) string {
+	return systemdUnitContentWithPolicy(command, wantedBy, linuxAutostartPolicy{CrashRestart: true})
+}
+
+func systemdUnitContentWithPolicy(command, wantedBy string, policy linuxAutostartPolicy) string {
+	restart := "no"
+	if policy.CrashRestart {
+		restart = "on-failure"
+	}
+	delayLine := ""
+	if delay := policy.DelaySeconds; delay > 0 {
+		delayLine = fmt.Sprintf("ExecStartPre=/bin/sleep %d\n", delay)
+	}
 	return fmt.Sprintf(`[Unit]
 Description=Talon Node
 After=network-online.target
@@ -483,12 +554,12 @@ Wants=network-online.target
 [Service]
 Type=simple
 ExecStart=%s
-Restart=on-failure
+%sRestart=%s
 RestartSec=5
 
 [Install]
 WantedBy=%s
-`, command, wantedBy)
+`, command, delayLine, restart, wantedBy)
 }
 
 func desktopEntryContent(command string) string {

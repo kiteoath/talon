@@ -420,7 +420,7 @@ EOF
   cat >"$PKG/DEBIAN/postinst" <<'EOF'
 #!/bin/sh
 # Talon node：装完把服务 enable 上；只有已经配好令牌才启动，
-# 否则 Restart=always 会对着空配置空转失败。
+# 否则 Restart=on-failure 会对着空配置空转失败。
 set -e
 
 if [ "$1" = "configure" ]; then

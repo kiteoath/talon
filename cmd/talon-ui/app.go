@@ -155,6 +155,10 @@ func (a *App) SetStartMinimized(enabled bool) ui.StartupInfo {
 	return a.core.SetStartMinimized(enabled)
 }
 
+func (a *App) SaveStartupPolicy(crashRestart bool, idlePauseMinutes int, startupDelaySeconds int) ui.StartupInfo {
+	return a.core.SaveStartupPolicy(crashRestart, idlePauseMinutes, startupDelaySeconds)
+}
+
 // --- service control -------------------------------------------------------
 
 func (a *App) GetServiceStatus() ui.ServiceStatus { return a.core.GetServiceStatus() }
@@ -183,11 +187,21 @@ func (a *App) ExportAuditCSV() ui.ExportResult { return a.core.ExportAuditCSV() 
 
 func (a *App) OpenDataFolder() ui.ActionResult { return a.core.OpenDataFolder() }
 
+func (a *App) GetUninstallInfo() ui.UninstallInfo { return a.core.GetUninstallInfo() }
+
+func (a *App) RunUninstall(keepConfig bool) ui.ActionResult { return a.core.RunUninstall(keepConfig) }
+
 // --- updates ---------------------------------------------------------------
 
 func (a *App) CheckUpdate() ui.UpdateInfo { return a.core.CheckUpdate() }
 
 func (a *App) ApplyUpdate(confirm bool) ui.UpdateResult { return a.core.ApplyUpdate(confirm) }
+
+func (a *App) GetUpdateOptions() ui.UpdateOptionsInfo { return a.core.GetUpdateOptions() }
+
+func (a *App) SaveUpdateOptions(autoCheckUpdate bool, channel string) ui.UpdateOptionsInfo {
+	return a.core.SaveUpdateOptions(autoCheckUpdate, channel)
+}
 
 // --- browser settings ------------------------------------------------------
 

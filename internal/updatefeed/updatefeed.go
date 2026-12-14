@@ -29,6 +29,13 @@ const (
 	// Default is used when config.toml omits update_mirror or records a value
 	// this build does not know.
 	Default = GitHub
+
+	// Update channels are orthogonal to mirrors: a channel picks which
+	// manifest is read, a mirror picks which release site is queried.
+	ChannelStable = "stable"
+	ChannelBeta   = "beta"
+	// DefaultChannel is used when config.toml omits update_channel.
+	DefaultChannel = ChannelStable
 )
 
 // Source is one downloadable release feed.
@@ -175,9 +182,40 @@ func LatestTag(ctx context.Context, client *http.Client, apiURL string) (string,
 	return tag, nil
 }
 
-// ManifestURL is the version manifest for one release tag.
+// ManifestURL is the stable version manifest for one release tag.
 func ManifestURL(base string) string {
-	return strings.TrimRight(base, "/") + "/version.json"
+	return ManifestURLForChannel(base, ChannelStable)
+}
+
+// ManifestURLForChannel returns version.json for stable and version-beta.json
+// for beta. An unknown channel is treated as stable, matching NormalizeChannel.
+func ManifestURLForChannel(base, channel string) string {
+	name := strings.TrimRight(base, "/") + "/version.json"
+	if NormalizeChannel(channel) == ChannelBeta {
+		name = strings.TrimRight(base, "/") + "/version-beta.json"
+	}
+	return name
+}
+
+// ParseChannel normalizes update_channel. Empty means stable; the bool is
+// false only for a non-empty unknown value.
+func ParseChannel(raw string) (string, bool) {
+	value := strings.ToLower(strings.TrimSpace(raw))
+	if value == "" {
+		return ChannelStable, true
+	}
+	switch value {
+	case ChannelStable, ChannelBeta:
+		return value, true
+	default:
+		return ChannelStable, false
+	}
+}
+
+// NormalizeChannel is ParseChannel without the validity flag.
+func NormalizeChannel(raw string) string {
+	name, _ := ParseChannel(raw)
+	return name
 }
 
 // PackageURL is one release artifact under a resolved download root.

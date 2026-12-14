@@ -147,7 +147,7 @@ sudo rm -rf /opt/talon /var/lib/talon
 - 纯服务器（无 X11 / 无 D-Bus）只上报 5 项能力，不是装坏了。
 - systemd 单元只开 `NoNewPrivileges=true`：node 的职责就是执行任意命令，`ProtectSystem` /
   `PrivateTmp` 会让 `fs.write`、编译类命令失效。需要 `sudo` 时把它也注释掉。
-- 令牌错误时 node 会以退出码 1 退出，`Restart=always` 会反复拉起 → 先 `systemctl stop`，
+- 令牌错误时 node 会以退出码 1 退出，`Restart=on-failure` 会反复拉起 → 先 `systemctl stop`，
   改好 `config.toml` 再 `start`。
 - `talon update` 需要写安装目录与数据目录；Linux 上通常要 `sudo`。升级过程只替换程序文件，
   不删除 `config.toml` 和 `logs/`。

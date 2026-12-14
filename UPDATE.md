@@ -36,18 +36,22 @@ talon update [--check] [--force] [--data-dir <path>]
 - `1`：检查、下载、校验、解压、准备升级器或启动升级器失败；
 - `2`：参数错误（包括 `--mirror` 给了不认识的值）。
 
-### 切换更新源
+### 切换更新源与更新渠道
 
 `config.toml` 新增：
 
 ```toml
 update_mirror = "github"   # github | atomgit
+update_channel = "stable"  # stable | beta
 ```
 
 - 缺省是 `github`；非法值（例如 `foo`）**不报错**，按 `github` 处理，
   `talon doctor` 会提示并列出可选值。
-- 设置界面（node 的「插件 → 更新源」、hub 的「配置 → 更新源」）点击即写入
+- 设置界面（node 的「插件 → 更新」、hub 的「配置 → 更新源」）点击即写入
   `config.toml`，没有额外保存按钮。
+- 渠道与镜像正交：`stable` 读 `<base>/version.json`，`beta` 读
+  `<base>/version-beta.json`；发布源没有测试版清单时明确报
+  「当前发布源没有测试版清单」，**不会**回退到稳定版清单。
 - 下载代理 `browser_proxy` 与更新源**相互独立**：选 AtomGit 不影响代理，反之亦然。
 
 ```powershell

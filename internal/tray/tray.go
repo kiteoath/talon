@@ -89,6 +89,9 @@ type View struct {
 	Detail string // failure reason, already human-readable
 	Online int    // hub: connected nodes
 	Total  int    // hub: known nodes
+	// UpdateNotice is set when the startup auto-check found a newer version.
+	// It is informational only and never triggers an automatic install.
+	UpdateNotice string
 }
 
 // Title is the first, disabled menu row.
@@ -129,18 +132,26 @@ func (v View) Tooltip() string {
 	if name == "" {
 		name = "未命名"
 	}
+	notice := strings.TrimSpace(v.UpdateNotice)
 	switch v.State {
 	case Connected:
 		hub := strings.TrimSpace(v.HubURL)
-		if hub == "" {
-			return "Talon 节点 · " + name + " · 已连接"
+		tip := "Talon 节点 · " + name + " · 已连接"
+		if hub != "" {
+			tip += " " + hub
 		}
-		return "Talon 节点 · " + name + " · 已连接 " + hub
+		if notice != "" {
+			tip += " · " + notice
+		}
+		return tip
 	case Failed:
 		return "Talon 节点 · " + name + " · 令牌被拒"
 	case Unconfigured:
 		return "Talon 节点 · " + name + " · 未配置 Hub"
 	default:
+		if notice != "" {
+			return "Talon 节点 · " + name + " · 重连中… · " + notice
+		}
 		return "Talon 节点 · " + name + " · 重连中…"
 	}
 }
@@ -158,15 +169,24 @@ func (v View) Status() string {
 		}
 	}
 
+	notice := strings.TrimSpace(v.UpdateNotice)
 	switch v.State {
 	case Connected:
-		return fmt.Sprintf("状态：已连接 · %d 项能力", v.Capabilities)
+		status := fmt.Sprintf("状态：已连接 · %d 项能力", v.Capabilities)
+		if notice != "" {
+			status += " · " + notice
+		}
+		return status
 	case Failed:
 		return "状态：令牌被拒"
 	case Unconfigured:
 		return "状态：未配置 Hub"
 	default:
-		return "状态：重连中…"
+		status := "状态：重连中…"
+		if notice != "" {
+			status += " · " + notice
+		}
+		return status
 	}
 }
 
