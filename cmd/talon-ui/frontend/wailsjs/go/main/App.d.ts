@@ -77,11 +77,15 @@ export function SaveBrowserSettings(arg1:string,arg2:string,arg3:string,arg4:str
 
 export function SaveConnection(arg1:string,arg2:string,arg3:string):Promise<ui.SaveResult>;
 
+export function SaveConnectionOptions(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<ui.ConnectionOptionsResult>;
+
 export function SaveExecPolicy(arg1:number,arg2:boolean):Promise<ui.CapabilityPolicy>;
 
 export function SaveFsAllowPaths(arg1:Array<string>):Promise<ui.CapabilityPolicy>;
 
 export function SaveHubConfig(arg1:ui.HubConfig):Promise<ui.SaveResult>;
+
+export function SaveNodeTags(arg1:Array<string>):Promise<ui.SaveResult>;
 
 export function SaveShellPolicy(arg1:Array<string>,arg2:Array<string>):Promise<ui.CapabilityPolicy>;
 

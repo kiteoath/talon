@@ -80,6 +80,7 @@ func (h *Hub) replaceStaleNodesLocked(name, platform, newID string) (replaced in
 		})
 		delete(h.nodes, old.ID)
 		delete(h.nodeTokens, old.ID)
+		delete(h.tagsPinned, old.ID)
 		log.Printf("talon hub: replaced stale offline node %s (%s, %s, last_seen=%d) with %s",
 			old.ID, name, platform, old.LastSeen, newID)
 		replaced++

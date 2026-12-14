@@ -105,8 +105,22 @@ talon node --hub wss://... --token tln_xxx
 ```json
 {"type":"hello","node":{"name":"DESKTOP-QIANYU","node_id":"n_a1b2c3d4e5f6","os":"windows","arch":"amd64",
  "version":"0.1.0","protocol":1,
- "caps":["sys.info","shell.exec","fs.list","fs.read","screen.snapshot","notify"]}}
+ "caps":["sys.info","shell.exec","fs.list","fs.read","screen.snapshot","notify"],
+ "tags":["生产","华东"]}}
 ```
+
+**可选扩展字段 `hello.node.tags`**（向后兼容，不改协议版本号）：
+
+- 类型为字符串数组；节点本地 `config.toml` 的 `tags` 随握手一起上报，最多 8 个，
+  每个最多 24 个字符。
+- 字段可选：旧节点不带该字段（或为空），Hub 必须正常解析并保留该节点已有的
+  `NodeRecord.Tags`，不能把标签清空；旧 Hub 忽略未知 JSON 字段，新节点无标签时
+  也省略该字段。
+- Hub 收到非空 `tags` 后写入 `NodeRecord.Tags`，并追加一条
+  `action = "node.tags.updated"` 的审计（`host` 为节点 id，`params_digest` 为
+  标签列表）。Hub 节点页通过 `PATCH /nodes/{id}` 手动修改标签的优先级更高：
+  节点重连上报不会覆盖 Hub 手动改过的标签。
+- 协议版本仍为 `1`；该字段不参与版本协商。
 
 ```json
 {"type":"exec.data","id":"e_123","stream":"stdout","data":"<base64>"}

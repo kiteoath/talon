@@ -150,6 +150,10 @@ export function SaveConnection(arg1, arg2, arg3) {
   return window['go']['main']['App']['SaveConnection'](arg1, arg2, arg3);
 }
 
+export function SaveConnectionOptions(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['SaveConnectionOptions'](arg1, arg2, arg3, arg4);
+}
+
 export function SaveExecPolicy(arg1, arg2) {
   return window['go']['main']['App']['SaveExecPolicy'](arg1, arg2);
 }
@@ -160,6 +164,10 @@ export function SaveFsAllowPaths(arg1) {
 
 export function SaveHubConfig(arg1) {
   return window['go']['main']['App']['SaveHubConfig'](arg1);
+}
+
+export function SaveNodeTags(arg1) {
+  return window['go']['main']['App']['SaveNodeTags'](arg1);
 }
 
 export function SaveShellPolicy(arg1, arg2) {

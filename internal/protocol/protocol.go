@@ -26,6 +26,10 @@ type NodeInfo struct {
 	Version  string   `json:"version"`
 	Protocol int      `json:"protocol"`
 	Caps     []string `json:"caps"`
+	// Tags is an optional additive extension (PROTOCOL.md §4): at most 8
+	// node-local tags, each at most 24 characters. Old nodes omit the field;
+	// old hubs ignore unknown JSON fields. Protocol version stays 1.
+	Tags []string `json:"tags,omitempty"`
 }
 
 // Envelope is used for a first-pass decode so the concrete frame type can be

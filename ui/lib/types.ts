@@ -28,6 +28,21 @@ export interface Connection {
 	dedicated: boolean
 	hostname: string
 	configPath: string
+	tags: string[]
+	hubProxy: string
+	tlsMode: 'strict' | 'insecure' | 'pin' | string
+	tlsPin: string
+	autoReconnect: boolean
+}
+
+export interface ConnectionOptionsResult {
+	ok: boolean
+	message: string
+	configPath: string
+	hubProxy: string
+	tlsMode: string
+	tlsPin: string
+	autoReconnect: boolean
 }
 
 export interface SaveResult {

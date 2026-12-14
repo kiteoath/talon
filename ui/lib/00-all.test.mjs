@@ -6,3 +6,4 @@
 //   node ui/lib/00-all.test.mjs
 import './drafts.test.mjs'
 import './hubModel.test.mjs'
+import './connectionModel.test.mjs'

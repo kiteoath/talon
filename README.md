@@ -107,6 +107,48 @@ Windows 下 `talon node` / `talon hub` 会常驻托盘。hub 的「打开 Dashbo
   `<data-dir>/exports/talon-logs-cleared-YYYYMMDD-HHMMSS.log`，再原地截断
   当前日志文件。**文件本身不会删除**，避免正在写日志的进程报错。
 
+**连接页 → 节点标签**
+
+- 节点本地标签写在 `config.toml` 的 `tags = ["生产", "华东"]`，最多 **8 个**、
+  每个最多 **24 个字符**；超过限制时保存会被拒绝并返回具体原因，重复标签自动去重，
+  空标签忽略。
+- 标签在节点下一次握手（`hello.node.tags`）时上报；Hub 收到后写入
+  `NodeRecord.Tags` 并记一条 `node.tags.updated` 审计。旧节点不带 `tags` 字段，
+  Hub 不会清空已有标签。
+- Hub 节点页的「标签」按钮仍可修改标签（`PATCH /nodes/{id}`），**Hub 侧手动修改
+  的优先级更高**：节点重连上报本地标签不会覆盖 Hub 手动改过的标签。
+- 前端标签区块支持点 × 删除、回车/逗号确认、粘贴逗号/换行分隔的列表；
+  改动即时写入 `config.toml`。最近用过的标签只保存在前端 `uni.getStorageSync`
+  本地历史里，不落后端。
+
+**连接页 → 连接选项（代理 / TLS / 自动重连）**
+
+`config.toml` 节点侧新增四个键：
+
+```toml
+# 空 = 直连；"system" = 读取 HTTPS_PROXY / HTTP_PROXY；
+# 或自定义 http://... / socks5://...
+hub_proxy = ""
+
+# strict（默认，系统根证书并验证主机名）/ insecure（允许自签）/ pin（固定指纹）
+tls_mode = "strict"
+# tls_mode = "pin" 时必填，格式 sha256:AB:CD:...
+tls_pin = ""
+
+# 断线自动重连，默认 true；false 时首次连接失败即退出
+auto_reconnect = true
+```
+
+- 代理支持 `http://` 和 `socks5://`（SOCKS5 走 `golang.org/x/net/proxy`）。
+  「系统代理」只读环境变量 `HTTPS_PROXY` / `HTTP_PROXY`，与浏览器下载用的
+  `browser_proxy` 是两个独立配置项，语义不同。
+- `tls_mode = "pin"` 且 `tls_pin` 为空或格式错误时，节点启动/连接直接报错，
+  不会静默降级成 `strict` 或 `insecure`；指纹比较对大小写与冒号不敏感。
+- 自动重连开启（默认）时，断线后按 5 秒 → 10 秒 → 20 秒 → 40 秒 → 60 秒退避，
+  上限 60 秒；关闭时首次连接失败就返回错误退出。
+- 前端改动即时写入 `config.toml`，提示「下次连接生效」；节点当前在线时提供
+  「立即重连」按钮（复用 `talon restart`）。`tls_pin` 与代理凭据不会写进日志。
+
 **连接页 / Hub 配置页的未保存编辑**
 
 - 未保存的表单改动只存在内存中的 `draftCache`，切换页签不会丢失；目标页顶部
@@ -194,8 +236,9 @@ python verify-limit.py      # 输出与连接上限
 
 ## 约定
 
-- 依赖只有 `gorilla/websocket`、`golang.org/x/sys`、`github.com/energye/systray`
-  （Windows 托盘；Linux 不编译该实现），UI 另加 Wails。
+- 依赖只有 `gorilla/websocket`、`golang.org/x/sys`、`golang.org/x/net/proxy`（节点
+  SOCKS5 代理）、`github.com/energye/systray`（Windows 托盘；Linux 不编译该实现），
+  UI 另加 Wails。
 - 不引入 cgo。
 - 二进制必须能交叉编译到 Linux（`GOOS=linux GOARCH=amd64 go build ./...`）。
 - 数据目录默认是 exe 所在目录；**禁止装到 `Program Files`**（无写权限）。

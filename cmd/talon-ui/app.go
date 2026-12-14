@@ -107,6 +107,14 @@ func (a *App) SaveConnection(hub, token, name string) ui.SaveResult {
 	return a.core.SaveConnection(hub, token, name)
 }
 
+func (a *App) SaveNodeTags(tags []string) ui.SaveResult {
+	return a.core.SaveNodeTags(tags)
+}
+
+func (a *App) SaveConnectionOptions(hubProxy, tlsMode, tlsPin string, autoReconnect bool) ui.ConnectionOptionsResult {
+	return a.core.SaveConnectionOptions(hubProxy, tlsMode, tlsPin, autoReconnect)
+}
+
 func (a *App) TestConnection(hub, token string) ui.TestResult {
 	return a.core.TestConnection(hub, token)
 }

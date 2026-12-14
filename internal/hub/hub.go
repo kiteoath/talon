@@ -80,6 +80,9 @@ type Hub struct {
 	// Only the hash is persisted; the plaintext token exists only in the
 	// node's own config.toml and in the welcome frame that delivered it.
 	nodeTokens map[string]string
+	// tagsPinned marks records whose tags were edited on the Hub; node
+	// hellos do not overwrite those.
+	tagsPinned map[string]bool
 	// leases holds screen leases. They are deliberately memory-only: a lease
 	// protects a live screen operation, and a hub restart has no operation to
 	// protect. Expiry is still checked lazily on every access.
@@ -130,6 +133,7 @@ func New(cfg Config) *Hub {
 		failures:       make(map[string][]int64),
 		pairCodes:      make(map[string]pairCode),
 		nodeTokens:     make(map[string]string),
+		tagsPinned:     make(map[string]bool),
 		leases:         make(map[string]*lease),
 	}
 	h.mu.Lock()
@@ -704,6 +708,21 @@ func (h *Hub) attachNode(info protocol.NodeInfo, ws *websocket.Conn, paired bool
 	rec.LastSeen = now
 	if rec.Caps == nil {
 		rec.Caps = []string{}
+	}
+	rec.Tags = nonNil(rec.Tags)
+	// Optional extension: new nodes report their local tags in hello. Old
+	// nodes omit the field (nil/empty), which must leave Hub-side tags alone.
+	// Hub-side PATCH edits (tagsPinned) take priority over a reconnect hello.
+	if cleaned := config.CleanTags(info.Tags); len(cleaned) > 0 && !h.tagsPinned[id] {
+		if !sameStringList(rec.Tags, cleaned) {
+			rec.Tags = append([]string{}, cleaned...)
+			h.appendAuditLocked(AuditEntry{
+				TS:           now,
+				Host:         id,
+				Action:       "node.tags.updated",
+				ParamsDigest: strings.Join(cleaned, ","),
+			})
+		}
 	}
 	if paired {
 		h.nodeTokens[id] = tokenHash(issued)

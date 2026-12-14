@@ -26,11 +26,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gorilla/websocket"
-
 	"talon/internal/audit"
 	"talon/internal/config"
 	"talon/internal/executor"
+	"talon/internal/node"
 	"talon/internal/protocol"
 )
 
@@ -387,13 +386,18 @@ func isLocalHubURL(raw string) bool {
 
 // Connection is the editable connection form.
 type Connection struct {
-	Hub        string `json:"hub"`
-	Token      string `json:"token"`
-	Name       string `json:"name"`
-	HasToken   bool   `json:"hasToken"`
-	Dedicated  bool   `json:"dedicated"`
-	Hostname   string `json:"hostname"`
-	ConfigPath string `json:"configPath"`
+	Hub           string   `json:"hub"`
+	Token         string   `json:"token"`
+	Name          string   `json:"name"`
+	HasToken      bool     `json:"hasToken"`
+	Dedicated     bool     `json:"dedicated"`
+	Hostname      string   `json:"hostname"`
+	ConfigPath    string   `json:"configPath"`
+	Tags          []string `json:"tags"`
+	HubProxy      string   `json:"hubProxy"`
+	TLSMode       string   `json:"tlsMode"`
+	TLSPin        string   `json:"tlsPin"`
+	AutoReconnect bool     `json:"autoReconnect"`
 }
 
 // GetConnection returns the current node settings. The frontend masks Token by
@@ -408,14 +412,23 @@ func (c *Core) GetConnection() Connection {
 	if dedicated {
 		token = maskToken(token)
 	}
+	tlsMode := strings.ToLower(strings.TrimSpace(values.TLSMode))
+	if tlsMode == "" {
+		tlsMode = config.TLSModeStrict
+	}
 	return Connection{
-		Hub:        values.Hub,
-		Token:      token,
-		Name:       values.Name,
-		HasToken:   strings.TrimSpace(values.Token) != "",
-		Dedicated:  dedicated,
-		Hostname:   host,
-		ConfigPath: config.Path(c.DataDir),
+		Hub:           values.Hub,
+		Token:         token,
+		Name:          values.Name,
+		HasToken:      strings.TrimSpace(values.Token) != "",
+		Dedicated:     dedicated,
+		Hostname:      host,
+		ConfigPath:    config.Path(c.DataDir),
+		Tags:          nonNilStrings(values.Tags),
+		HubProxy:      values.HubProxy,
+		TLSMode:       tlsMode,
+		TLSPin:        values.TLSPin,
+		AutoReconnect: values.AutoReconnect,
 	}
 }
 
@@ -495,9 +508,16 @@ func (c *Core) TestConnection(hub, token string) TestResult {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	dialer := websocket.Dialer{HandshakeTimeout: 8 * time.Second}
 	header := http.Header{}
 	header.Set("Authorization", "Bearer "+token)
+	dialer, err := node.NewDialer(node.DialOptions{
+		Proxy:   values.HubProxy,
+		TLSMode: values.TLSMode,
+		TLSPin:  values.TLSPin,
+	})
+	if err != nil {
+		return TestResult{Message: "连接选项无效：" + err.Error()}
+	}
 	start := time.Now()
 	conn, resp, err := dialer.DialContext(ctx, hub, header)
 	latency := time.Since(start).Milliseconds()

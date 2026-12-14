@@ -48,6 +48,43 @@
 			</view>
 
 			<view class="field">
+				<view class="field-label-row">
+					<text class="field-label">标签</text>
+					<text class="field-label-count">{{ tags.length }} / {{ maxTags }}</text>
+				</view>
+				<view v-if="tags.length > 0" class="tag-list">
+					<view v-for="(tag, idx) in tags" :key="tag" class="tag-item">
+						<text class="tag-item-text">{{ tag }}</text>
+						<view class="tag-remove" hover-class="tag-remove-hover" @click="removeTag(idx)">
+							<text class="tag-remove-text">×</text>
+						</view>
+					</view>
+				</view>
+				<view v-if="tagInputOpen" class="tag-input-row">
+					<textarea class="input tag-input" :value="tagDraft" maxlength="300" placeholder="输入标签，回车或逗号确认；也可粘贴逗号/换行分隔的列表" placeholder-style="color:#6B6B73" @input="onTagInput" />
+					<view class="mini-btn tag-mini-btn" hover-class="btn-hover" @click="commitTagInput">
+						<text class="mini-btn-text">确认</text>
+					</view>
+					<view class="mini-btn tag-mini-btn" hover-class="btn-hover" @click="closeTagInput">
+						<text class="mini-btn-text">取消</text>
+					</view>
+				</view>
+				<view v-else-if="tags.length < maxTags" class="tag-add-row">
+					<view class="tag-add-btn" hover-class="tag-add-hover" @click="openTagInput">
+						<text class="tag-add-text">+ 添加标签</text>
+					</view>
+				</view>
+				<view v-if="recentTagOptions.length > 0" class="tag-recent">
+					<text class="tag-recent-label">最近用过</text>
+					<view v-for="(tag, hi) in recentTagOptions" :key="'h' + hi" class="tag-recent-chip" hover-class="tag-add-hover" @click="addRecentTag(tag)">
+						<text class="tag-recent-text">{{ tag }}</text>
+					</view>
+				</view>
+				<text v-if="tagError" class="field-error">{{ tagError }}</text>
+				<text class="field-hint">最多 {{ maxTags }} 个，每个最多 {{ maxTagLength }} 字；改动即时写入 config.toml，节点下次连接或重连时上报 Hub。</text>
+			</view>
+
+			<view class="field">
 				<text class="field-label">接入方式</text>
 				<view class="segmented">
 					<view :class="['seg-item', mode === 'pair' ? 'seg-item-active' : '']" hover-class="seg-hover" @click="switchMode('pair')">
@@ -97,6 +134,60 @@
 			</view>
 		</view>
 
+		<view class="card">
+			<view class="options-head">
+				<view class="options-head-text">
+					<text class="card-title">连接选项</text>
+					<text class="card-sub">改动即时写入 config.toml，下次连接生效。</text>
+				</view>
+				<view v-if="connected" :class="['btn', 'btn-ghost', optionsBusy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="reconnectNow">
+					<text class="btn-text">{{ optionsBusy === 'reconnect' ? '重连中…' : '立即重连' }}</text>
+				</view>
+			</view>
+
+			<view v-if="optionsError" class="result result-error options-result">
+				<text class="result-msg">{{ optionsError }}</text>
+			</view>
+			<view v-if="optionsNotice" class="result result-ok options-result">
+				<text class="result-msg">{{ optionsNotice }}</text>
+			</view>
+
+			<view class="field">
+				<text class="field-label">代理</text>
+				<view class="segmented">
+					<view v-for="opt in proxyOptions" :key="opt.value" :class="['seg-item', proxyMode === opt.value ? 'seg-item-active' : '']" hover-class="seg-hover" @click="chooseProxy(opt.value)">
+						<text :class="['seg-text', proxyMode === opt.value ? 'seg-text-active' : '']">{{ opt.label }}</text>
+					</view>
+				</view>
+				<view v-if="proxyMode === 'custom'" class="custom-row">
+					<input class="input mono" :value="proxyCustomUrl" placeholder="http://127.0.0.1:7897" placeholder-style="color:#6B6B73" @input="onProxyUrlInput" @blur="scheduleSaveProxy" @confirm="saveProxyUrl" />
+				</view>
+				<text class="field-hint">直连 = 不使用代理；系统代理 = 读取环境变量 HTTPS_PROXY / HTTP_PROXY（不复用 browser_proxy）；自定义支持 http:// 和 socks5://。</text>
+			</view>
+
+			<view class="field">
+				<text class="field-label">TLS</text>
+				<view class="segmented">
+					<view v-for="opt in tlsOptions" :key="opt.value" :class="['seg-item', tlsMode === opt.value ? 'seg-item-active' : '']" hover-class="seg-hover" @click="chooseTls(opt.value)">
+						<text :class="['seg-text', tlsMode === opt.value ? 'seg-text-active' : '']">{{ opt.label }}</text>
+					</view>
+				</view>
+				<view v-if="tlsMode === 'pin'" class="custom-row">
+					<input class="input mono" :value="tlsPin" placeholder="sha256:AB:CD:..." placeholder-style="color:#6B6B73" @input="onTlsPinInput" @blur="scheduleSaveTlsPin" @confirm="saveTlsPin" />
+					<text class="field-hint">计算叶子证书 SHA-256 指纹，大小写与冒号不敏感。</text>
+				</view>
+				<text v-else class="field-hint">{{ tlsHint }}</text>
+			</view>
+
+			<view class="switch-row">
+				<view class="switch-text">
+					<text class="field-label">自动重连</text>
+					<text class="field-hint">断线后按退避重试，从 5 秒起翻倍，上限 60 秒；关闭后首次连接失败即退出。</text>
+				</view>
+				<switch :checked="!!autoReconnect" :disabled="optionsBusy !== ''" color="#4ADE80" @change="onAutoReconnectChange" />
+			</view>
+		</view>
+
 		<view class="card" v-if="configPath">
 			<text class="card-title">配置文件</text>
 			<view class="kv kv-last">
@@ -112,6 +203,18 @@
 <script>
 	import { callHost, errorText, formatPairCode, isValidHub, isValidPairCode } from '../lib/host'
 	import { diffDraft, mergeDraft } from '../lib/drafts'
+	import {
+		MAX_TAG_LENGTH,
+		MAX_TAGS,
+		TAG_HISTORY_KEY,
+		addTags,
+		parseTagHistory,
+		proxyModeFromValue,
+		proxyValueForMode,
+		recentTags,
+		rememberTags,
+		removeTagAt
+	} from '../lib/connectionModel'
 
 	const DRAFT_FIELDS = ['hub', 'name', 'token', 'mode', 'pairCode']
 
@@ -169,7 +272,24 @@
 					title: '',
 					message: '',
 					detail: ''
-				}
+				},
+				tags: [],
+				tagInputOpen: false,
+				tagDraft: '',
+				tagHistory: [],
+				tagsBusy: false,
+				tagError: '',
+				proxyMode: 'direct',
+				proxyCustomUrl: '',
+				tlsMode: 'strict',
+				tlsPin: '',
+				autoReconnect: true,
+				connected: false,
+				optionsBusy: '',
+				optionsNotice: '',
+				optionsError: '',
+				optionsPending: false,
+				savedOptionsKey: ''
 			}
 		},
 		computed: {
@@ -181,6 +301,35 @@
 					return 'result-warn'
 				}
 				return 'result-error'
+			},
+			maxTags() {
+				return MAX_TAGS
+			},
+			maxTagLength() {
+				return MAX_TAG_LENGTH
+			},
+			proxyOptions() {
+				return [
+					{ value: 'direct', label: '直连' },
+					{ value: 'system', label: '系统代理' },
+					{ value: 'custom', label: '自定义' }
+				]
+			},
+			tlsOptions() {
+				return [
+					{ value: 'strict', label: '严格验证' },
+					{ value: 'insecure', label: '允许自签' },
+					{ value: 'pin', label: '固定指纹' }
+				]
+			},
+			recentTagOptions() {
+				return recentTags(this.tagHistory, this.tags, 5)
+			},
+			tlsHint() {
+				if (this.tlsMode === 'insecure') {
+					return '允许自签 = 不验证系统根证书与主机名，仅用于可信自签环境。'
+				}
+				return '严格验证 = 系统根证书并验证主机名（默认）。'
 			},
 			tokenPlaceholder() {
 				if (this.dedicated) {
@@ -208,6 +357,7 @@
 			}
 		},
 		mounted() {
+			this.tagHistory = parseTagHistory(this.readTagHistory())
 			this.load()
 		},
 		methods: {
@@ -245,11 +395,326 @@
 					this.modeChosen = true
 					this.pairCode = merged.pairCode || ''
 					this.tokenDirty = useDraft && !!(this.draft && this.token !== loaded.token)
+					this.tags = Array.isArray(data.tags) ? data.tags.slice() : []
+					this.tagError = ''
+					this.proxyMode = proxyModeFromValue(data.hubProxy)
+					this.proxyCustomUrl = this.proxyMode === 'custom' ? String(data.hubProxy || '') : ''
+					this.tlsMode = data.tlsMode === 'insecure' || data.tlsMode === 'pin' ? data.tlsMode : 'strict'
+					this.tlsPin = data.tlsPin || ''
+					this.autoReconnect = data.autoReconnect !== false
+					this.optionsError = ''
+					this.optionsNotice = ''
+					this.savedOptionsKey = this.buildOptionsKey(
+						this.proxyValueNow(),
+						this.tlsMode,
+						this.tlsMode === 'pin' ? this.tlsPin.trim() : '',
+						this.autoReconnect
+					)
+					this.tagHistory = rememberTags(this.tagHistory, this.tags)
+					this.persistTagHistory()
+					this.loadConnected()
 					this.syncDraft()
 				} catch (e) {
 					this.error = errorText(e)
 				} finally {
 					this.loading = false
+				}
+			},
+			readTagHistory() {
+				try {
+					if (typeof uni !== 'undefined' && uni.getStorageSync) {
+						return uni.getStorageSync(TAG_HISTORY_KEY)
+					}
+					if (typeof localStorage !== 'undefined') {
+						return localStorage.getItem(TAG_HISTORY_KEY)
+					}
+				} catch (e) {
+					// Storage may be unavailable in a restricted webview; history is a
+					// convenience and must never break the connection page.
+				}
+				return ''
+			},
+			persistTagHistory() {
+				try {
+					if (typeof uni !== 'undefined' && uni.setStorageSync) {
+						uni.setStorageSync(TAG_HISTORY_KEY, this.tagHistory)
+						return
+					}
+					if (typeof localStorage !== 'undefined') {
+						localStorage.setItem(TAG_HISTORY_KEY, JSON.stringify(this.tagHistory))
+					}
+				} catch (e) {
+					// Ignore storage failures: the in-memory history still works.
+				}
+			},
+			async loadConnected() {
+				try {
+					const o = await callHost('GetOverview')
+					const state = o && o.state ? String(o.state) : ''
+					this.connected = state === 'online' || state === 'pending'
+				} catch (e) {
+					this.connected = false
+				}
+			},
+			openTagInput() {
+				if (this.tagsBusy) {
+					return
+				}
+				if (this.tags.length >= MAX_TAGS) {
+					this.tagError = '最多 ' + MAX_TAGS + ' 个标签，请先删除一个再添加。'
+					return
+				}
+				this.tagError = ''
+				this.tagInputOpen = true
+			},
+			closeTagInput() {
+				this.tagDraft = ''
+				this.tagInputOpen = false
+				this.tagError = ''
+			},
+			onTagInput(e) {
+				this.tagDraft = e && e.detail ? String(e.detail.value || '') : ''
+				this.tagError = ''
+				if (/[,，\r\n]/.test(this.tagDraft)) {
+					this.commitTagInput()
+				}
+			},
+			async commitTagInput() {
+				if (this.tagsBusy) {
+					return
+				}
+				const raw = String(this.tagDraft || '').trim()
+				if (raw === '') {
+					this.closeTagInput()
+					return
+				}
+				const res = addTags(this.tags, raw)
+				if (!res.ok) {
+					this.tagError = res.message
+					return
+				}
+				if (res.added.length === 0) {
+					this.tagError = '标签已存在。'
+					return
+				}
+				const ok = await this.saveNodeTags(res.tags, res.added)
+				if (ok) {
+					this.tagDraft = ''
+					this.tagInputOpen = false
+				}
+			},
+			async addRecentTag(tag) {
+				if (this.tagsBusy) {
+					return
+				}
+				const res = addTags(this.tags, tag)
+				if (!res.ok) {
+					this.tagError = res.message
+					return
+				}
+				if (res.added.length === 0) {
+					return
+				}
+				await this.saveNodeTags(res.tags, res.added)
+			},
+			async removeTag(index) {
+				if (this.tagsBusy) {
+					return
+				}
+				const next = removeTagAt(this.tags, index)
+				await this.saveNodeTags(next, [])
+			},
+			async saveNodeTags(next, used) {
+				if (this.tagsBusy) {
+					return false
+				}
+				this.tagsBusy = true
+				this.tagError = ''
+				try {
+					const r = await callHost('SaveNodeTags', next)
+					if (r && r.ok) {
+						this.tags = next
+						if (used && used.length > 0) {
+							this.tagHistory = rememberTags(this.tagHistory, used)
+							this.persistTagHistory()
+						}
+						return true
+					}
+					this.tagError = (r && r.message) || '标签保存失败。'
+					return false
+				} catch (e) {
+					this.tagError = errorText(e)
+					return false
+				} finally {
+					this.tagsBusy = false
+				}
+			},
+			proxyValueNow() {
+				return proxyValueForMode(this.proxyMode, this.proxyCustomUrl)
+			},
+			buildOptionsKey(proxy, mode, pin, auto) {
+				return String(proxy || '') + '\n' + String(mode || 'strict') + '\n' + String(pin || '') + '\n' + (auto ? '1' : '0')
+			},
+			clearOptionsMessages() {
+				this.optionsError = ''
+				this.optionsNotice = ''
+			},
+			applyOptionsResult(r) {
+				const proxy = String((r && r.hubProxy) || '')
+				this.proxyMode = proxyModeFromValue(proxy)
+				if (this.proxyMode === 'custom') {
+					this.proxyCustomUrl = proxy
+				}
+				this.tlsMode = r && (r.tlsMode === 'insecure' || r.tlsMode === 'pin') ? r.tlsMode : 'strict'
+				this.tlsPin = (r && r.tlsPin) || ''
+				this.autoReconnect = !(r && r.autoReconnect === false)
+				this.savedOptionsKey = this.buildOptionsKey(
+					this.proxyValueNow(),
+					this.tlsMode,
+					this.tlsMode === 'pin' ? this.tlsPin.trim() : '',
+					this.autoReconnect
+				)
+			},
+			async saveOptions() {
+				if (this.optionsBusy === 'reconnect') {
+					return
+				}
+				if (this.optionsBusy === 'save') {
+					this.optionsPending = true
+					return
+				}
+				this.clearOptionsMessages()
+				const proxy = this.proxyValueNow()
+				if (this.proxyMode === 'custom' && proxy === '') {
+					this.optionsError = '自定义代理需要填写地址，例如 http://127.0.0.1:7897。'
+					return
+				}
+				if (this.tlsMode === 'pin' && this.tlsPin.trim() === '') {
+					this.optionsError = '固定指纹模式需要填写证书指纹（sha256:AB:CD:...）。'
+					return
+				}
+				const pinArg = this.tlsMode === 'pin' ? this.tlsPin.trim() : ''
+				const key = this.buildOptionsKey(proxy, this.tlsMode, pinArg, this.autoReconnect)
+				if (key === this.savedOptionsKey) {
+					return
+				}
+				this.optionsBusy = 'save'
+				let pending = false
+				try {
+					const r = await callHost('SaveConnectionOptions', proxy, this.tlsMode, pinArg, this.autoReconnect)
+					if (r && r.ok) {
+						const nowKey = this.buildOptionsKey(
+							this.proxyValueNow(),
+							this.tlsMode,
+							this.tlsMode === 'pin' ? this.tlsPin.trim() : '',
+							this.autoReconnect
+						)
+						if (nowKey === key) {
+							this.applyOptionsResult(r)
+							this.optionsNotice = r.message || '连接选项已保存到 config.toml，下次连接生效。'
+						} else {
+							pending = true
+							this.savedOptionsKey = this.buildOptionsKey(
+								String(r.hubProxy || ''),
+								r.tlsMode || 'strict',
+								r.tlsMode === 'pin' ? String(r.tlsPin || '') : '',
+								r.autoReconnect !== false
+							)
+						}
+					} else {
+						this.optionsError = (r && r.message) || '连接选项保存失败。'
+					}
+				} catch (e) {
+					this.optionsError = errorText(e)
+				} finally {
+					this.optionsBusy = ''
+					if (pending || this.optionsPending) {
+						this.optionsPending = false
+						this.saveOptions()
+					}
+				}
+			},
+			chooseProxy(value) {
+				if (this.optionsBusy === 'reconnect' || this.proxyMode === value) {
+					return
+				}
+				this.proxyMode = value
+				this.clearOptionsMessages()
+				if (value === 'custom' && this.proxyCustomUrl.trim() === '') {
+					this.optionsNotice = '请填写自定义代理地址，输入完成并确认后立即保存。'
+					return
+				}
+				this.saveOptions()
+			},
+			onProxyUrlInput(e) {
+				this.proxyCustomUrl = e && e.detail ? String(e.detail.value || '') : ''
+				this.optionsError = ''
+				this.optionsNotice = ''
+			},
+			saveProxyUrl() {
+				if (this.proxyMode === 'custom') {
+					this.saveOptions()
+				}
+			},
+			scheduleSaveProxy() {
+				setTimeout(() => {
+					this.saveProxyUrl()
+				}, 0)
+			},
+			chooseTls(mode) {
+				if (this.optionsBusy === 'reconnect' || this.tlsMode === mode) {
+					return
+				}
+				this.tlsMode = mode
+				this.clearOptionsMessages()
+				if (mode === 'pin' && this.tlsPin.trim() === '') {
+					this.optionsError = '固定指纹模式需要填写证书指纹（sha256:AB:CD:...）。'
+					return
+				}
+				this.saveOptions()
+			},
+			onTlsPinInput(e) {
+				this.tlsPin = e && e.detail ? String(e.detail.value || '') : ''
+				this.optionsError = ''
+				this.optionsNotice = ''
+			},
+			saveTlsPin() {
+				if (this.tlsMode === 'pin') {
+					this.saveOptions()
+				}
+			},
+			scheduleSaveTlsPin() {
+				setTimeout(() => {
+					this.saveTlsPin()
+				}, 0)
+			},
+			onAutoReconnectChange(e) {
+				const enabled = !!(e && e.detail ? e.detail.value : false)
+				if (this.optionsBusy === 'reconnect' || this.autoReconnect === enabled) {
+					return
+				}
+				this.autoReconnect = enabled
+				this.clearOptionsMessages()
+				this.saveOptions()
+			},
+			async reconnectNow() {
+				if (this.optionsBusy) {
+					return
+				}
+				this.optionsBusy = 'reconnect'
+				this.clearOptionsMessages()
+				try {
+					const r = await callHost('RestartService')
+					if (r && r.ok) {
+						this.optionsNotice = (r.message || '已发出重连命令。') + ' 下次连接生效。'
+						this.loadConnected()
+					} else {
+						this.optionsError = (r && r.message) || '重连失败。'
+					}
+				} catch (e) {
+					this.optionsError = errorText(e)
+				} finally {
+					this.optionsBusy = ''
 				}
 			},
 			currentFields() {
@@ -523,5 +988,185 @@
 
 	.kv {
 		border-bottom-width: 0;
+	}
+
+	.field-label-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		margin-bottom: 6px;
+	}
+
+	.field-label-count {
+		font-size: 11px;
+		color: #6B6B73;
+	}
+
+	.tag-list {
+		display: flex;
+		flex-direction: row;
+		flex-wrap: wrap;
+		margin-bottom: 4px;
+	}
+
+	.tag-item {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		background-color: rgba(71, 209, 125, 0.14);
+		border: 1px solid rgba(71, 209, 125, 0.35);
+		border-radius: 6px;
+		padding: 3px 6px 3px 8px;
+		margin-right: 6px;
+		margin-bottom: 6px;
+	}
+
+	.tag-item-text {
+		font-size: 12px;
+		color: #47D17D;
+		word-break: break-all;
+	}
+
+	.tag-remove {
+		margin-left: 6px;
+		width: 18px;
+		height: 18px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border-radius: 9px;
+		background-color: rgba(0, 0, 0, 0.18);
+	}
+
+	.tag-remove-hover {
+		background-color: rgba(255, 255, 255, 0.16);
+	}
+
+	.tag-remove-text {
+		font-size: 13px;
+		color: #B9F5CF;
+		line-height: 16px;
+	}
+
+	.tag-add-row {
+		display: flex;
+		flex-direction: row;
+		margin-bottom: 4px;
+	}
+
+	.tag-add-btn {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		height: 28px;
+		padding-left: 10px;
+		padding-right: 10px;
+		border-radius: 6px;
+		border: 1px dashed #3A3A42;
+		background-color: #1C1C21;
+	}
+
+	.tag-add-hover {
+		background-color: #26262C;
+	}
+
+	.tag-add-text {
+		font-size: 12px;
+		color: #9A9AA2;
+	}
+
+	.tag-input-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		margin-bottom: 4px;
+	}
+
+	.tag-input {
+		flex: 1;
+		height: 34px;
+		min-height: 34px;
+		padding-top: 6px;
+		padding-bottom: 6px;
+		line-height: 18px;
+		margin-right: 6px;
+	}
+
+	.tag-mini-btn {
+		flex-shrink: 0;
+		margin-left: 4px;
+	}
+
+	.tag-recent {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		flex-wrap: wrap;
+		margin-top: 2px;
+	}
+
+	.tag-recent-label {
+		font-size: 11px;
+		color: #6B6B73;
+		margin-right: 6px;
+	}
+
+	.tag-recent-chip {
+		background-color: #26262C;
+		border-radius: 4px;
+		padding: 2px 6px;
+		margin-right: 4px;
+		margin-bottom: 4px;
+	}
+
+	.tag-recent-text {
+		font-size: 11px;
+		color: #B9B9C2;
+	}
+
+	.field-error {
+		font-size: 11px;
+		color: #FCA5A5;
+		line-height: 16px;
+		margin-bottom: 4px;
+	}
+
+	.options-head {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		margin-bottom: 8px;
+	}
+
+	.options-head-text {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		padding-right: 10px;
+	}
+
+	.options-result {
+		margin-top: 0;
+		margin-bottom: 10px;
+	}
+
+	.custom-row {
+		margin-top: 8px;
+	}
+
+	.switch-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.switch-text {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		padding-right: 16px;
 	}
 </style>

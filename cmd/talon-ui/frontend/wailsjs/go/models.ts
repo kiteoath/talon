@@ -253,6 +253,11 @@ export namespace ui {
 	    dedicated: boolean;
 	    hostname: string;
 	    configPath: string;
+	    tags: string[];
+	    hubProxy: string;
+	    tlsMode: string;
+	    tlsPin: string;
+	    autoReconnect: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Connection(source);
@@ -267,6 +272,35 @@ export namespace ui {
 	        this.dedicated = source["dedicated"];
 	        this.hostname = source["hostname"];
 	        this.configPath = source["configPath"];
+	        this.tags = source["tags"];
+	        this.hubProxy = source["hubProxy"];
+	        this.tlsMode = source["tlsMode"];
+	        this.tlsPin = source["tlsPin"];
+	        this.autoReconnect = source["autoReconnect"];
+	    }
+	}
+	export class ConnectionOptionsResult {
+	    ok: boolean;
+	    message: string;
+	    configPath: string;
+	    hubProxy: string;
+	    tlsMode: string;
+	    tlsPin: string;
+	    autoReconnect: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ConnectionOptionsResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ok = source["ok"];
+	        this.message = source["message"];
+	        this.configPath = source["configPath"];
+	        this.hubProxy = source["hubProxy"];
+	        this.tlsMode = source["tlsMode"];
+	        this.tlsPin = source["tlsPin"];
+	        this.autoReconnect = source["autoReconnect"];
 	    }
 	}
 	export class CuaStatus {

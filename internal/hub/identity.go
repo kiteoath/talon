@@ -33,6 +33,10 @@ func (h *Hub) rekeyNodeLocked(oldID, newID string) {
 		h.nodeTokens[newID] = hash
 		delete(h.nodeTokens, oldID)
 	}
+	if h.tagsPinned[oldID] {
+		h.tagsPinned[newID] = true
+		delete(h.tagsPinned, oldID)
+	}
 }
 
 // appendAuditLocked appends one audit row and keeps the history bounded exactly

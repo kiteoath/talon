@@ -83,6 +83,23 @@ type Values struct {
 	// NormalizeUpdateMirror and `talon doctor` explains the fallback.
 	UpdateMirror string
 
+	// Tags is the optional node-local `tags` list reported in the hello frame
+	// and mirrored into the Hub's NodeRecord.Tags. At most 8 tags, each at
+	// most 24 characters.
+	Tags []string `toml:"tags"`
+
+	// Connection options for the node's WebSocket dialer. See
+	// node_connection.go for validation and defaults.
+	//   HubProxy: "" direct, "system" HTTPS_PROXY/HTTP_PROXY, or an
+	//             http:// / socks5:// URL.
+	//   TLSMode:  strict (default) / insecure / pin.
+	//   TLSPin:   sha256:AB:CD:... (required when TLSMode is pin).
+	//   AutoReconnect: default true (a missing key loads as true).
+	HubProxy      string `toml:"hub_proxy"`
+	TLSMode       string `toml:"tls_mode"`
+	TLSPin        string `toml:"tls_pin"`
+	AutoReconnect bool   `toml:"auto_reconnect"`
+
 	// DisabledCaps is the local capability deny-list, e.g.
 	// ["computer.act", "shell.exec"]. Sys.info is always ignored here: the
 	// diagnostic capability can never be disabled.
@@ -112,6 +129,9 @@ func Load(dataDir string) (Values, error) {
 	data, err := os.ReadFile(Path(dataDir))
 	if err != nil {
 		if os.IsNotExist(err) {
+			v.AutoReconnect = true
+			v.TLSMode = TLSModeStrict
+			v.Tags = []string{}
 			return v, nil
 		}
 		return v, err
@@ -120,6 +140,8 @@ func Load(dataDir string) (Values, error) {
 	// trim the first key (usually `hub`) never matches and a hand-written
 	// config looks empty while the node waits for configuration.
 	content := strings.TrimPrefix(string(data), "\ufeff")
+	// auto_reconnect defaults to true; only an explicit `false` disables it.
+	autoReconnect := true
 	for _, line := range strings.Split(content, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -140,6 +162,21 @@ func Load(dataDir string) (Values, error) {
 			v.Token = val
 		case "name":
 			v.Name = val
+		case "tags":
+			v.Tags = CleanTags(parseList(raw))
+		case "hub_proxy":
+			v.HubProxy = strings.TrimSpace(val)
+		case "tls_mode":
+			v.TLSMode = strings.ToLower(strings.TrimSpace(val))
+		case "tls_pin":
+			v.TLSPin = strings.TrimSpace(val)
+		case "auto_reconnect":
+			rawBool := strings.ToLower(strings.TrimSpace(val))
+			if rawBool == "false" {
+				autoReconnect = false
+			} else if rawBool == "true" {
+				autoReconnect = true
+			}
 		case "node_id":
 			v.NodeID = strings.TrimSpace(val)
 		case "pair_code":
@@ -193,6 +230,10 @@ func Load(dataDir string) (Values, error) {
 		case "allow_elevated":
 			v.AllowElevated = strings.EqualFold(strings.TrimSpace(val), "true")
 		}
+	}
+	v.AutoReconnect = autoReconnect
+	if v.TLSMode == "" {
+		v.TLSMode = TLSModeStrict
 	}
 	return v, nil
 }
@@ -366,11 +407,34 @@ func SaveHub(dataDir, nodeToken string) error {
 	if existing.NodeID != "" {
 		fmt.Fprintf(&b, "node_id = %s\n", strconv.Quote(existing.NodeID))
 	}
+	// Node-side tags and connection options must survive a hub save when both
+	// roles share one data directory.
+	if len(existing.Tags) > 0 {
+		fmt.Fprintf(&b, "tags = [%s]\n", quoteList(existing.Tags))
+	}
+	writeConnectionOptionLines(&b, existing)
 	// Capability policy is node-side, but a hub sharing the data directory must
 	// not erase the operator's settings either.
 	writePolicyLines(&b, existing.DisabledCaps, existing.ShellAllowlist, existing.ShellDenylist,
 		existing.FsAllowPaths, existing.ExecTimeoutSeconds, existing.AllowElevated)
 	return writeAtomic(Path(dataDir), b.String())
+}
+
+// writeConnectionOptionLines appends the non-default connection keys in a
+// stable order.
+func writeConnectionOptionLines(b *strings.Builder, v Values) {
+	if proxy := strings.TrimSpace(v.HubProxy); proxy != "" {
+		fmt.Fprintf(b, "hub_proxy = %s\n", strconv.Quote(proxy))
+	}
+	if mode := strings.TrimSpace(v.TLSMode); mode != "" {
+		fmt.Fprintf(b, "tls_mode = %s\n", strconv.Quote(mode))
+	}
+	if pin := strings.TrimSpace(v.TLSPin); pin != "" {
+		fmt.Fprintf(b, "tls_pin = %s\n", strconv.Quote(pin))
+	}
+	if !v.AutoReconnect {
+		b.WriteString("auto_reconnect = false\n")
+	}
 }
 
 // writePolicyLines appends the non-default policy keys in a stable order.
@@ -421,6 +485,19 @@ func SaveNode(dataDir string, v Values) error {
 	fmt.Fprintf(&b, "hub = %s\n", strconv.Quote(v.Hub))
 	fmt.Fprintf(&b, "token = %s\n", strconv.Quote(v.Token))
 	fmt.Fprintf(&b, "name = %s\n", strconv.Quote(v.Name))
+	tags := v.Tags
+	if tags == nil {
+		tags = existing.Tags
+	} else {
+		normalized, err := NormalizeTags(tags)
+		if err != nil {
+			return err
+		}
+		tags = normalized
+	}
+	if len(tags) > 0 {
+		fmt.Fprintf(&b, "tags = [%s]\n", quoteList(tags))
+	}
 	// UI settings pages construct Values without NodeID; never drop the
 	// identity that `talon node` persisted, or the next start would register
 	// as a different node.
@@ -484,6 +561,20 @@ func SaveNode(dataDir string, v Values) error {
 	if proxy != "" {
 		fmt.Fprintf(&b, "browser_proxy = %s\n", strconv.Quote(proxy))
 	}
+	// Connection options are only overridden when the caller supplied a
+	// non-zero value; SaveConnectionOptions is the authoritative line-oriented
+	// writer that can also clear them or persist auto_reconnect=false.
+	connectionOptions := existing
+	if proxy := strings.TrimSpace(v.HubProxy); proxy != "" {
+		connectionOptions.HubProxy = proxy
+	}
+	if mode := strings.TrimSpace(v.TLSMode); mode != "" {
+		connectionOptions.TLSMode = mode
+	}
+	if pin := strings.TrimSpace(v.TLSPin); pin != "" {
+		connectionOptions.TLSPin = pin
+	}
+	writeConnectionOptionLines(&b, connectionOptions)
 	if mirror := savedUpdateMirror(v, existing); mirror != "" {
 		fmt.Fprintf(&b, "update_mirror = %s\n", strconv.Quote(mirror))
 	}

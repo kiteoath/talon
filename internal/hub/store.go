@@ -47,6 +47,10 @@ type storeFile struct {
 	// NodeTokens maps node_id -> SHA-256 (hex) of the node's dedicated token.
 	// It is kept outside NodeRecord so the hash can never leak through /nodes.
 	NodeTokens map[string]string `json:"node_tokens,omitempty"`
+	// TagsPinned records node ids whose tags were edited through the Hub UI
+	// (PATCH /nodes/{id}). Hub edits win over a later node hello so a
+	// reconnect does not silently discard the operator's change.
+	TagsPinned map[string]bool `json:"tags_pinned,omitempty"`
 }
 
 func (h *Hub) storePath() string {
@@ -89,6 +93,11 @@ func (h *Hub) loadStoreLocked() {
 			continue
 		}
 		h.nodeTokens[id] = hash
+	}
+	for id, pinned := range sf.TagsPinned {
+		if _, ok := h.nodes[id]; ok && pinned {
+			h.tagsPinned[id] = true
+		}
 	}
 
 	now := time.Now().Unix()
@@ -138,8 +147,14 @@ func (h *Hub) saveLocked() {
 			nodeTokens[id] = hash
 		}
 	}
+	tagsPinned := make(map[string]bool, len(h.tagsPinned))
+	for id, pinned := range h.tagsPinned {
+		if _, ok := h.nodes[id]; ok && pinned {
+			tagsPinned[id] = true
+		}
+	}
 	data, err := json.MarshalIndent(storeFile{
-		Nodes: nodes, Bans: bans, Failures: failures, NodeTokens: nodeTokens,
+		Nodes: nodes, Bans: bans, Failures: failures, NodeTokens: nodeTokens, TagsPinned: tagsPinned,
 	}, "", "  ")
 	if err != nil {
 		log.Printf("talon hub: cannot encode node store: %v", err)
@@ -181,6 +196,18 @@ func nonNil(v []string) []string {
 		return []string{}
 	}
 	return v
+}
+
+func sameStringList(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // snapshot returns a deep-enough copy safe to marshal outside the lock.

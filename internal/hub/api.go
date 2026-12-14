@@ -354,6 +354,7 @@ func (h *Hub) patchNode(w http.ResponseWriter, r *http.Request, id string) {
 	}
 	if body.Tags != nil {
 		rec.Tags = append([]string{}, (*body.Tags)...)
+		h.tagsPinned[id] = true
 	}
 	if body.DisabledCaps != nil {
 		rec.DisabledCaps = append([]string{}, (*body.DisabledCaps)...)
@@ -379,6 +380,7 @@ func (h *Hub) deleteNode(w http.ResponseWriter, id string) {
 	delete(h.conns, id)
 	delete(h.nodes, id)
 	delete(h.nodeTokens, id)
+	delete(h.tagsPinned, id)
 	h.saveLocked()
 	h.mu.Unlock()
 

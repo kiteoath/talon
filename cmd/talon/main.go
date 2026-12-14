@@ -423,12 +423,17 @@ func runNode(args []string) int {
 			}
 
 			cfg := node.Config{
-				HubURL:   hub,
-				Token:    nodeToken,
-				PairCode: pairCode,
-				Name:     nodeName,
-				NodeID:   nodeID,
-				DataDir:  *dataDir,
+				HubURL:        hub,
+				Token:         nodeToken,
+				PairCode:      pairCode,
+				Name:          nodeName,
+				NodeID:        nodeID,
+				DataDir:       *dataDir,
+				Tags:          values.Tags,
+				HubProxy:      values.HubProxy,
+				TLSMode:       values.TLSMode,
+				TLSPin:        values.TLSPin,
+				AutoReconnect: values.AutoReconnect,
 				OnStatus: func(connected bool, err error) {
 					if connected && !watcherStarted {
 						watcherStarted = true

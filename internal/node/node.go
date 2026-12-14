@@ -40,6 +40,17 @@ type Config struct {
 	NodeID  string
 	DataDir string
 
+	// Tags is the node-local tag list reported in the hello frame. When
+	// DataDir is set the latest config.toml value is reloaded on every
+	// handshake, so an edit in the settings window takes effect on reconnect.
+	Tags []string
+	// Connection options mirroring config.toml. AutoReconnect is passed from
+	// config.Load (which defaults a missing key to true).
+	HubProxy      string
+	TLSMode       string
+	TLSPin        string
+	AutoReconnect bool
+
 	// OnStatus is an optional observer for the tray. It is called with
 	// connected=true after a WebSocket is up (hello sent) and with
 	// connected=false before a dial/retry. err is non-nil for a failed attempt;
@@ -71,14 +82,24 @@ func Run(ctx context.Context, cfg Config) error {
 	if cfg.DataDir != "" {
 		_ = os.MkdirAll(cfg.DataDir, 0o755)
 	}
+	dialer, err := NewDialer(DialOptions{
+		Proxy:   cfg.HubProxy,
+		TLSMode: cfg.TLSMode,
+		TLSPin:  cfg.TLSPin,
+	})
+	if err != nil {
+		cfg.notifyStatus(false, err)
+		return err
+	}
 
-	c := &client{cfg: cfg}
+	c := &client{cfg: cfg, dialer: dialer}
+	backoff := 5 * time.Second
 	for {
 		if ctx.Err() != nil {
 			return nil
 		}
 		cfg.notifyStatus(false, nil)
-		err := c.runOnce(ctx)
+		connected, err := c.runOnce(ctx)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -89,17 +110,34 @@ func Run(ctx context.Context, cfg Config) error {
 		if err != nil {
 			cfg.notifyStatus(false, err)
 			log.Printf("talon node: connection ended: %v", err)
+			if !cfg.AutoReconnect {
+				return err
+			}
+		} else if !cfg.AutoReconnect {
+			return nil
+		}
+		// A successful connection resets the backoff to its 5s floor; failed
+		// attempts double it up to the 60s ceiling.
+		if connected {
+			backoff = 5 * time.Second
 		}
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-time.After(2 * time.Second):
+		case <-time.After(backoff):
+		}
+		if backoff < 60*time.Second {
+			backoff *= 2
+			if backoff > 60*time.Second {
+				backoff = 60 * time.Second
+			}
 		}
 	}
 }
 
 type client struct {
-	cfg Config
+	cfg    Config
+	dialer *websocket.Dialer
 
 	runMu   sync.Mutex
 	running map[string]context.CancelFunc
@@ -149,7 +187,7 @@ func marshalFrame(v any) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-func (c *client) runOnce(ctx context.Context) error {
+func (c *client) runOnce(ctx context.Context) (bool, error) {
 	header := http.Header{}
 	if c.cfg.PairCode != "" {
 		// Pair mode chooses the X-Talon-Pair branch; sending an Authorization
@@ -159,18 +197,17 @@ func (c *client) runOnce(ctx context.Context) error {
 		header.Set("Authorization", "Bearer "+c.cfg.Token)
 	}
 
-	dialer := websocket.Dialer{HandshakeTimeout: 10 * time.Second}
-	ws, resp, err := dialer.DialContext(ctx, c.cfg.HubURL, header)
+	ws, resp, err := c.dialer.DialContext(ctx, c.cfg.HubURL, header)
 	if err != nil {
 		if resp != nil {
 			if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 				// The hub refuses invalid tokens and banned peers at the HTTP
 				// layer. Retrying only burns the failure budget, so stop.
-				return fmt.Errorf("%w (HTTP %d)", ErrAuth, resp.StatusCode)
+				return false, fmt.Errorf("%w (HTTP %d)", ErrAuth, resp.StatusCode)
 			}
-			return fmt.Errorf("dial %s: HTTP %s: %w", c.cfg.HubURL, resp.Status, err)
+			return false, fmt.Errorf("dial %s: HTTP %s: %w", c.cfg.HubURL, resp.Status, err)
 		}
-		return fmt.Errorf("dial %s: %w", c.cfg.HubURL, err)
+		return false, fmt.Errorf("dial %s: %w", c.cfg.HubURL, err)
 	}
 	c.running = make(map[string]context.CancelFunc)
 	c.inputs = make(map[string]*executor.PTYInput)
@@ -205,10 +242,11 @@ func (c *client) runOnce(ctx context.Context) error {
 			Version:  protocol.Version,
 			Protocol: protocol.Protocol,
 			Caps:     executor.Caps(),
+			Tags:     c.loadTags(),
 		},
 	}
 	if err := s.send(hello); err != nil {
-		return err
+		return false, err
 	}
 	// The WebSocket is established and the hub accepted the handshake. Pending
 	// approval is still "connected" for the tray: the transport is healthy.
@@ -228,7 +266,7 @@ func (c *client) runOnce(ctx context.Context) error {
 		_ = ws.SetReadDeadline(time.Now().Add(45 * time.Second))
 		_, payload, err := ws.ReadMessage()
 		if err != nil {
-			return err
+			return true, err
 		}
 
 		var env protocol.Envelope
@@ -243,7 +281,7 @@ func (c *client) runOnce(ctx context.Context) error {
 				continue
 			}
 			if err := s.send(protocol.Pong{Type: "pong", TS: ping.TS}); err != nil {
-				return err
+				return true, err
 			}
 		case "welcome":
 			var w protocol.Welcome
@@ -365,6 +403,20 @@ func sendExecData(s *session, id, stream string, data []byte) {
 		})
 		data = data[n:]
 	}
+}
+
+// loadTags returns the tags reported in the next hello. It prefers the live
+// config.toml (so a tag edit saved from the settings window is picked up on
+// the next reconnect) and falls back to the startup Config.Tags.
+func (c *client) loadTags() []string {
+	if c.cfg.DataDir != "" {
+		if _, err := os.Stat(config.Path(c.cfg.DataDir)); err == nil {
+			if values, err := config.Load(c.cfg.DataDir); err == nil {
+				return append([]string{}, values.Tags...)
+			}
+		}
+	}
+	return config.CleanTags(c.cfg.Tags)
 }
 
 // loadPolicy reloads config.toml into the process-wide executor policy and
