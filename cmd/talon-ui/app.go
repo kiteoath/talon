@@ -117,6 +117,14 @@ func (a *App) CheckBrowserUpdates() ui.BrowserUpdateCheck {
 	return a.core.CheckBrowserUpdates()
 }
 
+// --- update source (mirror) ------------------------------------------------
+
+func (a *App) GetUpdateMirror() ui.UpdateMirrorInfo { return a.core.GetUpdateMirror() }
+
+func (a *App) SaveUpdateMirror(name string) ui.UpdateMirrorInfo {
+	return a.core.SaveUpdateMirror(name)
+}
+
 // --- cua-driver plugin -----------------------------------------------------
 
 func (a *App) GetCuaStatus() ui.CuaStatus { return a.core.GetCuaStatus() }

@@ -71,6 +71,11 @@ type Values struct {
 	// cua-driver executable and is the second probe source after an explicit
 	// --cua-driver flag.
 	CUADriverPath string
+
+	// UpdateMirror is the optional `update_mirror` setting: "github" (the
+	// default) or "atomgit". Unknown values are not an error; callers use
+	// NormalizeUpdateMirror and `talon doctor` explains the fallback.
+	UpdateMirror string
 }
 
 // Path returns <data-dir>/config.toml.
@@ -149,6 +154,8 @@ func Load(dataDir string) (Values, error) {
 			v.DashboardURL = strings.TrimSpace(val)
 		case "cua.driver_path":
 			v.CUADriverPath = strings.TrimSpace(val)
+		case "update_mirror":
+			v.UpdateMirror = strings.TrimSpace(val)
 		}
 	}
 	return v, nil
@@ -262,6 +269,9 @@ func SaveHub(dataDir, nodeToken string) error {
 	if existing.BrowserProxy != "" {
 		fmt.Fprintf(&b, "browser_proxy = %s\n", strconv.Quote(existing.BrowserProxy))
 	}
+	if mirror := savedUpdateMirror(Values{}, existing); mirror != "" {
+		fmt.Fprintf(&b, "update_mirror = %s\n", strconv.Quote(mirror))
+	}
 	if existing.NodeID != "" {
 		fmt.Fprintf(&b, "node_id = %s\n", strconv.Quote(existing.NodeID))
 	}
@@ -356,6 +366,9 @@ func SaveNode(dataDir string, v Values) error {
 	}
 	if proxy != "" {
 		fmt.Fprintf(&b, "browser_proxy = %s\n", strconv.Quote(proxy))
+	}
+	if mirror := savedUpdateMirror(v, existing); mirror != "" {
+		fmt.Fprintf(&b, "update_mirror = %s\n", strconv.Quote(mirror))
 	}
 	dashboard := strings.TrimSpace(v.DashboardURL)
 	if dashboard == "" {

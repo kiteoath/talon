@@ -258,13 +258,19 @@
 				<text class="field-hint">国内网络下载 Chrome for Testing / Playwright 需要代理；留空则读环境变量 HTTPS_PROXY。</text>
 			</view>
 		</view>
+
+		<UpdateMirrorPicker />
 	</view>
 </template>
 
 <script>
 	import { callHost, errorText, textOr } from '../lib/host'
+	import UpdateMirrorPicker from './UpdateMirrorPicker.uvue'
 
 	export default {
+		components: {
+			UpdateMirrorPicker
+		},
 		data() {
 			return {
 				info: {},

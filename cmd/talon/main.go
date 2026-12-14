@@ -109,7 +109,7 @@ Usage:
   talon doctor [--data-dir <path>]
   talon ui     [--role node|hub] [--data-dir <path>]
   talon restart [--data-dir <path>]
-  talon update [--check] [--force] [--data-dir <path>] [--base <url>]
+  talon update [--check] [--force] [--data-dir <path>] [--mirror github|atomgit] [--base <url>]
 
 Configuration lives in <data-dir>/config.toml and logs in
 <data-dir>/logs/talon-YYYYMMDD.log. Command-line flags override config.toml and
@@ -538,6 +538,11 @@ func runDoctor(args []string) {
 	} else if strings.TrimSpace(values.Hub) == "" || strings.TrimSpace(values.Token) == "" {
 		fmt.Printf("[!] 尚未配置 Hub：请在托盘图标右键 → 打开节点设置，填入 Hub 地址与配对码/令牌\n    config.toml: %s\n", config.Path(*dataDir))
 	}
+	mirrorLine, mirrorWarning := config.UpdateMirrorDoctor(values.UpdateMirror)
+	if mirrorWarning != "" {
+		fmt.Println(mirrorWarning)
+	}
+	fmt.Println(mirrorLine)
 
 	info := executor.Collect()
 	fmt.Printf("hostname: %s, cpus: %d, memory: %d/%d bytes, volumes: %d, processes: %d\n",

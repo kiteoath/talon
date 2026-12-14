@@ -43,6 +43,7 @@ talon.exe node --hub ws://127.0.0.1:18790/hub --token <token> --data-dir <dir> -
 #   Windows: 解压 talon-<ver>-windows-amd64.zip 后执行 install-windows.ps1
 #   Linux:   解压 talon-<ver>-linux-<arch>.tar.gz 后执行 ./install-linux.sh --pair CODE
 #   节点自升级：talon update --check / talon update
+#   更新源默认 GitHub；设置页或 config.toml 的 update_mirror 可切到 AtomGit（国内更快）
 ```
 
 ## 版本

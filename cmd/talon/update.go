@@ -18,32 +18,36 @@ import (
 	"talon/internal/config"
 	"talon/internal/executor"
 	"talon/internal/protocol"
+	"talon/internal/updatefeed"
 )
 
-const (
-	defaultUpdateBase = "https://dashboard.kites.zone/talon-bin"
-	updateDirName     = "update"
-)
+const updateDirName = "update"
 
 const updateUsageText = `用法：
-  talon update [--check] [--force] [--data-dir <path>] [--base <url>]
+  talon update [--check] [--force] [--data-dir <path>]
+               [--mirror github|atomgit] [--base <url>]
 
   --check          只检查，不下载、不替换
   --force          版本相同也重装（用于修复损坏的安装）
   --data-dir       数据目录，默认是 talon 可执行文件所在目录
-  --base           更新源，默认 https://dashboard.kites.zone/talon-bin
+  --mirror         更新源：github（默认）或 atomgit
+  --base           显式指定更新源根地址（调试用，优先级最高）
                    （也可用环境变量 TALON_BASE）
   --help           显示本帮助
 
-默认行为：读取 <base>/version.json，有更新就下载对应安装包，校验后解压到
-<data-dir>/update/staging/，再启动一个脱离进程树的升级器完成
+更新源优先级：--base > --mirror > config.toml 的 update_mirror > github。
+主源检查/下载/校验失败时自动回退到另一个源；两个都失败才报错。
+--base 是显式覆盖，不会再回退。
+
+默认行为：读取 <source>/<tag>/version.json，有更新就下载对应安装包，校验后
+解压到 <data-dir>/update/staging/，再启动一个脱离进程树的升级器完成
 「停旧进程 → 替换文件 → 启动新进程」。升级器日志：
 <data-dir>/update/last-update.log
 
 退出码：0 已是最新或升级器已启动；1 检查/下载/校验/启动升级器失败；2 参数错误。
 
 代理：与 browser.ensure 一致，依次读取 config.toml 的 browser_proxy、
-HTTPS_PROXY、HTTP_PROXY。
+HTTPS_PROXY、HTTP_PROXY；它与 update_mirror 相互独立。
 `
 
 type updateManifest struct {
@@ -61,12 +65,15 @@ type updateCheck struct {
 	PublishedAt string
 	Notes       string
 	Base        string
+	Source      string // "github" / "atomgit"; empty for an explicit --base
 	Message     string
 }
 
 type updateOptions struct {
 	DataDir        string
-	Base           string
+	Base           string                       // explicit override; disables mirror selection/fallback
+	Mirror         string                       // requested mirror; empty falls back to config.toml
+	Sources        map[string]updatefeed.Source // test/embedding override
 	InstallExe     string
 	CurrentVersion string
 	Check          bool
@@ -90,7 +97,8 @@ func runUpdate(args []string) int {
 	dataDir := fs.String("data-dir", "", "data directory")
 	check := fs.Bool("check", false, "only check")
 	force := fs.Bool("force", false, "reinstall the same version")
-	base := fs.String("base", "", "update source base URL")
+	base := fs.String("base", "", "explicit update source base URL (debug)")
+	mirror := fs.String("mirror", "", "update source: github or atomgit")
 	// Deprecated old flags: accepted so an existing shortcut does not break.
 	// The new command installs by default; --yes is now a no-op.
 	_ = fs.Bool("yes", false, "deprecated: updates run by default")
@@ -171,19 +179,39 @@ func runUpdate(args []string) int {
 		exe = resolved
 	}
 
+	// --base is the highest-priority escape hatch. TALON_BASE is the legacy
+	// spelling of the same override; it only applies when neither explicit
+	// flag was given, so `--mirror atomgit` is not silently overridden by an
+	// environment variable left over from another script.
 	baseURL := strings.TrimSpace(*base)
-	if baseURL == "" {
+	mirrorFlag := strings.TrimSpace(*mirror)
+	if baseURL == "" && mirrorFlag == "" {
 		baseURL = strings.TrimSpace(os.Getenv("TALON_BASE"))
 	}
-	if baseURL == "" {
-		baseURL = defaultUpdateBase
-	}
 	baseURL = strings.TrimRight(baseURL, "/")
+
+	if mirrorFlag != "" {
+		if _, ok := updatefeed.Parse(mirrorFlag); !ok {
+			fmt.Fprintf(os.Stderr,
+				"talon update: --mirror 的值 %q 不认识，可选：github / atomgit\n", mirrorFlag)
+			return 2
+		}
+	}
 
 	proxy := ""
 	values, cfgErr := config.Load(*dataDir)
 	if cfgErr != nil {
 		fmt.Fprintf(os.Stderr, "talon update: warning: cannot read config.toml: %v\n", cfgErr)
+	}
+	// The config value is normalized here, but an invalid one is deliberately
+	// not an error: it means github, exactly like `talon doctor` explains.
+	selectedMirror := updatefeed.Default
+	if baseURL == "" {
+		if mirrorFlag != "" {
+			selectedMirror = updatefeed.Normalize(mirrorFlag)
+		} else {
+			selectedMirror = updatefeed.Normalize(values.UpdateMirror)
+		}
 	}
 	proxy = executor.ResolveEnsureProxy(values.BrowserProxy)
 	client, err := executor.NewEnsureHTTPClient(proxy, 6*time.Minute)
@@ -195,6 +223,7 @@ func runUpdate(args []string) int {
 	return runUpdateWithOptions(context.Background(), updateOptions{
 		DataDir:        *dataDir,
 		Base:           baseURL,
+		Mirror:         selectedMirror,
 		InstallExe:     exe,
 		CurrentVersion: protocol.Version,
 		Check:          *check,
@@ -206,6 +235,19 @@ func runUpdate(args []string) int {
 	})
 }
 
+// updateAttemptError describes one source's failure. Retryable is false for
+// local problems (e.g. the detached updater could not be started) where trying
+// the other mirror cannot possibly help.
+type updateAttemptError struct {
+	Stage     string
+	Err       error
+	Retryable bool
+}
+
+func (e *updateAttemptError) Error() string {
+	return e.Stage + "失败：" + e.Err.Error()
+}
+
 func runUpdateWithOptions(ctx context.Context, opts updateOptions) int {
 	out := opts.Out
 	if out == nil {
@@ -215,11 +257,10 @@ func runUpdateWithOptions(ctx context.Context, opts updateOptions) int {
 	if errOut == nil {
 		errOut = io.Discard
 	}
+	opts.Out = out
+	opts.Err = errOut
 	if strings.TrimSpace(opts.CurrentVersion) == "" {
 		opts.CurrentVersion = protocol.Version
-	}
-	if strings.TrimSpace(opts.Base) == "" {
-		opts.Base = defaultUpdateBase
 	}
 	if opts.HTTP == nil {
 		opts.HTTP = &http.Client{Timeout: 6 * time.Minute}
@@ -228,18 +269,93 @@ func runUpdateWithOptions(ctx context.Context, opts updateOptions) int {
 		opts.StartHelper = defaultStartHelper
 	}
 
-	info, err := checkForUpdate(ctx, opts.HTTP, opts.Base, opts.CurrentVersion)
+	// --base is an explicit root and deliberately does not fall back: the
+	// operator asked for exactly this URL while debugging.
+	if strings.TrimSpace(opts.Base) != "" {
+		if attemptErr := runUpdateAttempt(ctx, opts, "", strings.TrimRight(strings.TrimSpace(opts.Base), "/")); attemptErr != nil {
+			fmt.Fprintf(errOut, "talon update: %v\n", attemptErr)
+			return 1
+		}
+		return 0
+	}
+
+	sources := opts.Sources
+	if sources == nil {
+		sources = updatefeed.Sources
+	}
+	primary := strings.TrimSpace(opts.Mirror)
+	if primary == "" {
+		// runUpdate normally resolves this already; loading here keeps direct
+		// callers (including tests) honest about config.toml precedence.
+		if values, err := config.Load(opts.DataDir); err == nil {
+			primary = values.UpdateMirror
+		}
+	}
+	primary = updatefeed.Normalize(primary)
+	order := []string{primary, updatefeed.Other(primary)}
+
+	failures := make([]string, 0, len(order))
+	allCheckFailures := true
+	for i, name := range order {
+		source, ok := sources[name]
+		if !ok {
+			failures = append(failures, fmt.Sprintf("%s 失败（更新源未定义）", name))
+			if i == 0 && len(order) > 1 {
+				fmt.Fprintf(out, "%s 失败（更新源未定义），改用 %s\n", name, order[i+1])
+			}
+			continue
+		}
+		base, err := updatefeed.ResolveBase(ctx, opts.HTTP, source)
+		if err != nil {
+			failures = append(failures, fmt.Sprintf("%s 失败（%v）", name, err))
+			if i == 0 && len(order) > 1 {
+				fmt.Fprintf(out, "%s 失败（%v），改用 %s\n", name, err, order[i+1])
+			}
+			continue
+		}
+		attemptErr := runUpdateAttempt(ctx, opts, name, base)
+		if attemptErr == nil {
+			return 0
+		}
+		reason := attemptErr.Err.Error()
+		if attemptErr.Stage != "检查更新" {
+			// Keep the stage ("下载失败" / "校验/解压失败") visible when a
+			// later phase failed; the check stage already reads naturally.
+			reason = attemptErr.Error()
+			allCheckFailures = false
+		}
+		failures = append(failures, fmt.Sprintf("%s 失败（%s）", name, reason))
+		if !attemptErr.Retryable || i == len(order)-1 {
+			break
+		}
+		fmt.Fprintf(out, "%s 失败（%s），改用 %s\n", name, reason, order[i+1])
+	}
+
+	prefix := "更新失败"
+	if allCheckFailures {
+		prefix = "检查更新失败"
+	}
+	fmt.Fprintf(errOut, "talon update: %s：%s\n", prefix, strings.Join(failures, "；"))
+	return 1
+}
+
+// runUpdateAttempt performs the check/install flow against one resolved base.
+// It returns nil on success (including "already current" and --check).
+func runUpdateAttempt(ctx context.Context, opts updateOptions, sourceName, base string) *updateAttemptError {
+	out := opts.Out
+
+	info, err := checkForUpdate(ctx, opts.HTTP, base, opts.CurrentVersion)
 	if err != nil {
-		fmt.Fprintf(errOut, "talon update: 检查更新失败：%v\n", err)
 		if !opts.Check {
 			_ = appendUpdateLog(opts.DataDir, "error", "检查更新失败：%v", err)
 		}
-		return 1
+		return &updateAttemptError{Stage: "检查更新", Err: err, Retryable: true}
 	}
+	info.Source = sourceName
 	printUpdateCheck(out, info)
 
 	if opts.Check {
-		return 0
+		return nil
 	}
 
 	installable := info.Available || (opts.Force && info.Comparison == 0)
@@ -247,50 +363,47 @@ func runUpdateWithOptions(ctx context.Context, opts updateOptions) int {
 		if opts.Force {
 			fmt.Fprintf(out, "远程版本比当前旧，拒绝降级：当前 %s，远程 %s。\n", info.Current, info.Latest)
 		}
-		return 0
+		return nil
 	}
 
 	_ = resetUpdateLog(opts.DataDir)
-	_ = appendUpdateLog(opts.DataDir, "info", "开始升级：当前 %s，目标 %s，源 %s", info.Current, info.Latest, info.Base)
+	_ = appendUpdateLog(opts.DataDir, "info", "开始升级：当前 %s，目标 %s，源 %s（%s）",
+		info.Current, info.Latest, info.Source, updatefeed.RedactURL(info.Base))
 	if opts.Force && info.Comparison == 0 {
 		fmt.Fprintf(out, "版本相同，按 --force 重装 %s。\n", info.Latest)
 		_ = appendUpdateLog(opts.DataDir, "info", "--force：重装相同版本")
 	}
 
 	if err := os.MkdirAll(filepath.Join(opts.DataDir, updateDirName), 0o755); err != nil {
-		fmt.Fprintf(errOut, "talon update: 无法创建更新目录：%v\n", err)
 		_ = appendUpdateLog(opts.DataDir, "error", "无法创建更新目录：%v", err)
-		return 1
+		return &updateAttemptError{Stage: "创建更新目录", Err: err}
 	}
 
 	pkgName := updatePackageName(info.Latest)
-	pkgURL := strings.TrimRight(info.Base, "/") + "/" + pkgName
+	pkgURL := updatefeed.PackageURL(info.Base, pkgName)
 	pkgPath := filepath.Join(opts.DataDir, updateDirName, pkgName)
-	fmt.Fprintf(out, "下载：%s\n", pkgURL)
-	_ = appendUpdateLog(opts.DataDir, "info", "下载安装包 %s", pkgURL)
+	fmt.Fprintf(out, "下载：%s\n", updatefeed.RedactURL(pkgURL))
+	_ = appendUpdateLog(opts.DataDir, "info", "下载安装包 %s", updatefeed.RedactURL(pkgURL))
 	size, err := downloadUpdatePackage(ctx, opts.HTTP, pkgURL, pkgPath)
 	if err != nil {
-		fmt.Fprintf(errOut, "talon update: 下载失败：%v\n", err)
 		_ = appendUpdateLog(opts.DataDir, "error", "下载失败：%v", err)
-		return 1
+		return &updateAttemptError{Stage: "下载", Err: err, Retryable: true}
 	}
 	fmt.Fprintf(out, "已下载：%s（%d 字节）\n", pkgPath, size)
 	_ = appendUpdateLog(opts.DataDir, "info", "下载完成：%s（%d 字节）", pkgPath, size)
 
 	stagingDir := filepath.Join(opts.DataDir, updateDirName, "staging")
 	if err := stageUpdatePackage(pkgPath, stagingDir); err != nil {
-		fmt.Fprintf(errOut, "talon update: 安装包校验/解压失败：%v\n", err)
 		_ = appendUpdateLog(opts.DataDir, "error", "安装包校验/解压失败：%v", err)
-		return 1
+		return &updateAttemptError{Stage: "校验/解压", Err: err, Retryable: true}
 	}
 	fmt.Fprintf(out, "校验并解压完成：%s\n", stagingDir)
 	_ = appendUpdateLog(opts.DataDir, "info", "校验并解压完成：%s", stagingDir)
 
 	updater, err := prepareUpdaterBinary(opts.DataDir, opts.InstallExe)
 	if err != nil {
-		fmt.Fprintf(errOut, "talon update: 准备升级器失败：%v\n", err)
 		_ = appendUpdateLog(opts.DataDir, "error", "准备升级器失败：%v", err)
-		return 1
+		return &updateAttemptError{Stage: "准备升级器", Err: err}
 	}
 	installDir := filepath.Dir(opts.InstallExe)
 	helperArgs := []string{
@@ -303,9 +416,8 @@ func runUpdateWithOptions(ctx context.Context, opts updateOptions) int {
 	}
 	pid, err := opts.StartHelper(updater, helperArgs, opts.DataDir, nil)
 	if err != nil {
-		fmt.Fprintf(errOut, "talon update: 启动升级器失败：%v\n", err)
 		_ = appendUpdateLog(opts.DataDir, "error", "启动升级器失败：%v", err)
-		return 1
+		return &updateAttemptError{Stage: "启动升级器", Err: err}
 	}
 	if pid > 0 {
 		fmt.Fprintf(out, "升级器已启动（PID %d）。当前进程退出，升级继续在后台执行。\n", pid)
@@ -315,7 +427,7 @@ func runUpdateWithOptions(ctx context.Context, opts updateOptions) int {
 		_ = appendUpdateLog(opts.DataDir, "info", "升级器已通过计划任务启动，父进程退出")
 	}
 	fmt.Fprintf(out, "日志：%s\n", updateLogPath(opts.DataDir))
-	return 0
+	return nil
 }
 
 func printUpdateCheck(w io.Writer, info updateCheck) {
@@ -326,7 +438,11 @@ func printUpdateCheck(w io.Writer, info updateCheck) {
 	} else {
 		fmt.Fprintf(w, "是否有更新：否\n")
 	}
-	fmt.Fprintf(w, "更新源：  %s\n", info.Base)
+	if info.Source != "" {
+		fmt.Fprintf(w, "更新源：  %s（%s）\n", info.Source, updatefeed.RedactURL(info.Base))
+	} else {
+		fmt.Fprintf(w, "更新源：  %s\n", updatefeed.RedactURL(info.Base))
+	}
 	if info.PublishedAt != "" {
 		fmt.Fprintf(w, "发布时间：%s\n", info.PublishedAt)
 	}
@@ -341,32 +457,35 @@ func printUpdateCheck(w io.Writer, info updateCheck) {
 func checkForUpdate(ctx context.Context, client *http.Client, base, current string) (updateCheck, error) {
 	base = strings.TrimRight(strings.TrimSpace(base), "/")
 	info := updateCheck{Current: current, Base: base}
-	manifestURL := base + "/version.json"
+	manifestURL := updatefeed.ManifestURL(base)
+	safeURL := updatefeed.RedactURL(manifestURL)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, manifestURL, nil)
 	if err != nil {
-		return info, err
+		return info, fmt.Errorf("构造版本清单请求失败（%s）：%v", safeURL, err)
 	}
 	req.Header.Set("Cache-Control", "no-store")
 	resp, err := client.Do(req)
 	if err != nil {
-		return info, fmt.Errorf("GET %s: %w", manifestURL, err)
+		// Keep "network" explicit: an operator on a blocked connection should
+		// not read this as a version comparison failure.
+		return info, fmt.Errorf("网络错误（GET %s）：%w", safeURL, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		return info, fmt.Errorf("GET %s: HTTP %d", manifestURL, resp.StatusCode)
+		return info, fmt.Errorf("GET %s：HTTP %d", safeURL, resp.StatusCode)
 	}
 	var manifest updateManifest
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&manifest); err != nil {
-		return info, fmt.Errorf("%s 不是合法 JSON：%v", manifestURL, err)
+		return info, fmt.Errorf("版本清单解析失败（%s 不是合法 JSON）：%v", safeURL, err)
 	}
 	manifest.Version = strings.TrimSpace(manifest.Version)
 	if manifest.Version == "" {
-		return info, fmt.Errorf("%s 缺少 version 字段", manifestURL)
+		return info, fmt.Errorf("版本清单缺少 version 字段（%s）", safeURL)
 	}
 	cmp, ok := compareUpdateVersions(manifest.Version, current)
 	if !ok {
-		return info, fmt.Errorf("版本号无法解析：远程 %q，当前 %q", manifest.Version, current)
+		return info, fmt.Errorf("版本号比对失败：远程 %q，当前 %q", manifest.Version, current)
 	}
 	info.Latest = manifest.Version
 	info.Comparison = cmp
@@ -385,19 +504,10 @@ func checkForUpdate(ctx context.Context, client *http.Client, base, current stri
 }
 
 // updatePackageName derives the release artifact name from the manifest
-// version. Release builds use the bare version (no leading "v").
+// version. The definition lives in updatefeed so the UI updater uses the same
+// naming rule.
 func updatePackageName(version string) string {
-	v := strings.TrimSpace(version)
-	v = strings.TrimPrefix(v, "v")
-	v = strings.TrimPrefix(v, "V")
-	switch runtime.GOOS {
-	case "windows":
-		return fmt.Sprintf("talon-%s-windows-amd64.zip", v)
-	case "linux":
-		return fmt.Sprintf("talon-%s-linux-%s.tar.gz", v, runtime.GOARCH)
-	default:
-		return fmt.Sprintf("talon-%s-%s-%s.tar.gz", v, runtime.GOOS, runtime.GOARCH)
-	}
+	return updatefeed.PackageName(version)
 }
 
 // parseUpdateVersion accepts "1.2.3", "v1.2.3" and ignores a prerelease/build
@@ -462,19 +572,20 @@ func downloadUpdatePackage(ctx context.Context, client *http.Client, url, dest s
 	}
 	tmp := dest + ".part"
 	_ = os.Remove(tmp)
+	safeURL := updatefeed.RedactURL(url)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("构造下载请求失败（%s）：%v", safeURL, err)
 	}
 	req.Header.Set("Cache-Control", "no-store")
 	resp, err := client.Do(req)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("网络错误（GET %s）：%w", safeURL, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		return 0, fmt.Errorf("GET %s: HTTP %d", url, resp.StatusCode)
+		return 0, fmt.Errorf("GET %s：HTTP %d", safeURL, resp.StatusCode)
 	}
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {

@@ -34,6 +34,8 @@ export function GetOverview():Promise<ui.Overview>;
 
 export function GetStartup():Promise<ui.StartupInfo>;
 
+export function GetUpdateMirror():Promise<ui.UpdateMirrorInfo>;
+
 export function GetVersion():Promise<ui.VersionInfo>;
 
 export function ListNodes():Promise<ui.HubNodeList>;
@@ -59,6 +61,8 @@ export function SaveBrowserSettings(arg1:string,arg2:string,arg3:string,arg4:str
 export function SaveConnection(arg1:string,arg2:string,arg3:string):Promise<ui.SaveResult>;
 
 export function SaveHubConfig(arg1:ui.HubConfig):Promise<ui.SaveResult>;
+
+export function SaveUpdateMirror(arg1:string):Promise<ui.UpdateMirrorInfo>;
 
 export function SetAutostart(arg1:boolean):Promise<ui.StartupInfo>;
 

@@ -66,6 +66,10 @@ export function GetStartup() {
   return window['go']['main']['App']['GetStartup']();
 }
 
+export function GetUpdateMirror() {
+  return window['go']['main']['App']['GetUpdateMirror']();
+}
+
 export function GetVersion() {
   return window['go']['main']['App']['GetVersion']();
 }
@@ -116,6 +120,10 @@ export function SaveConnection(arg1, arg2, arg3) {
 
 export function SaveHubConfig(arg1) {
   return window['go']['main']['App']['SaveHubConfig'](arg1);
+}
+
+export function SaveUpdateMirror(arg1) {
+  return window['go']['main']['App']['SaveUpdateMirror'](arg1);
 }
 
 export function SetAutostart(arg1) {

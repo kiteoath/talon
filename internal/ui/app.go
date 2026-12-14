@@ -35,8 +35,10 @@ import (
 const (
 	// DefaultHubAPI is the loopback management API used by `talon hub`.
 	DefaultHubAPI = "http://127.0.0.1:18790"
-	// DefaultUpdateBase is the public binary directory.
-	DefaultUpdateBase = "https://dashboard.kites.zone/talon-bin/"
+	// DefaultUpdateBase is the legacy public binary directory used by the
+	// in-app one-click updater. The URL itself lives in config so the UI layer
+	// carries no hard-coded update source.
+	DefaultUpdateBase = config.LegacyUpdateBase
 
 	RegistryRunPath = `Software\Microsoft\Windows\CurrentVersion\Run`
 	AutostartValue  = "TalonNode"
