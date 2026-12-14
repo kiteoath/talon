@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"sync/atomic"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
@@ -19,6 +20,10 @@ type App struct {
 	instance *instanceLock
 
 	ctx context.Context
+	// unsaved is set by the frontend whenever a connection/config draft exists.
+	// beforeClose turns it into a native confirmation instead of silently
+	// dropping the edits.
+	unsaved atomic.Bool
 }
 
 func newApp(core *ui.Core) *App {
@@ -53,6 +58,44 @@ func (a *App) activate() {
 // Role reports "node" or "hub" so the stage-2 frontend can pick its navigation.
 func (a *App) Role() string { return a.core.Role }
 
+// SetUnsavedDraft is called by the shell whenever draftCache becomes non-empty
+// or empty. beforeClose reads it to decide whether to ask before closing.
+func (a *App) SetUnsavedDraft(dirty bool) { a.unsaved.Store(dirty) }
+
+// beforeClose is the Wails OnBeforeClose hook. Returning true prevents the
+// close. A dialog failure lets the window close rather than trapping the user.
+func (a *App) beforeClose(ctx context.Context) bool {
+	if !a.unsaved.Load() {
+		return false
+	}
+	result, err := runtime.MessageDialog(ctx, runtime.MessageDialogOptions{
+		Type:    runtime.QuestionDialog,
+		Title:   "未保存的改动",
+		Message: "有未保存的改动，确定关闭？",
+		Buttons: []string{"取消", "确定关闭"},
+		// Windows ignores custom labels and returns "Yes"/"No"; making No the
+		// default keeps Enter from discarding edits. GTK/macOS use the labels.
+		DefaultButton: "No",
+		CancelButton:  "取消",
+	})
+	if err != nil {
+		return false
+	}
+	return !closeRequestConfirmed(result)
+}
+
+// closeRequestConfirmed normalises the platform-specific dialog results. The
+// Windows backend ignores custom button labels and returns "Yes"/"No", while
+// GTK/macOS return the label configured above.
+func closeRequestConfirmed(result string) bool {
+	switch result {
+	case "确定关闭", "Yes", "yes", "OK", "Ok":
+		return true
+	default:
+		return false
+	}
+}
+
 // --- overview / connection -------------------------------------------------
 
 func (a *App) GetOverview() ui.Overview { return a.core.GetOverview() }
@@ -85,6 +128,14 @@ func (a *App) SetStartMinimized(enabled bool) ui.StartupInfo {
 	return a.core.SetStartMinimized(enabled)
 }
 
+// --- service control -------------------------------------------------------
+
+func (a *App) GetServiceStatus() ui.ServiceStatus { return a.core.GetServiceStatus() }
+
+func (a *App) RestartService() ui.ActionResult { return a.core.RestartService() }
+
+func (a *App) StopService() ui.ActionResult { return a.core.StopService() }
+
 // --- version / logs --------------------------------------------------------
 
 func (a *App) GetVersion() ui.VersionInfo { return a.core.GetVersion() }
@@ -92,6 +143,12 @@ func (a *App) GetVersion() ui.VersionInfo { return a.core.GetVersion() }
 func (a *App) GetLogs() ui.LogInfo { return a.core.GetLogs() }
 
 func (a *App) OpenLogFolder() ui.ActionResult { return a.core.OpenLogFolder() }
+
+func (a *App) ExportLogs() ui.ExportResult { return a.core.ExportLogs() }
+
+func (a *App) ClearLogs() ui.ActionResult { return a.core.ClearLogs() }
+
+func (a *App) OpenExportsFolder() ui.ActionResult { return a.core.OpenExportsFolder() }
 
 func (a *App) OpenDataFolder() ui.ActionResult { return a.core.OpenDataFolder() }
 

@@ -56,15 +56,29 @@
 
 				<scroll-view :key="activePage" class="content" :scroll-y="true">
 					<view class="content-inner">
+						<view v-if="activeDraft" class="draft-bar">
+							<view class="draft-bar-text">
+								<view class="draft-dot"></view>
+								<text class="draft-title">有未保存的改动</text>
+							</view>
+							<view class="draft-actions">
+								<view class="btn btn-primary draft-btn" hover-class="btn-hover" @click="saveActiveDraft">
+									<text class="btn-text btn-text-dark">保存</text>
+								</view>
+								<view class="btn btn-ghost draft-btn draft-btn-gap" hover-class="btn-hover" @click="discardActiveDraft">
+									<text class="btn-text">放弃</text>
+								</view>
+							</view>
+						</view>
 						<PageOverview v-if="activePage === 'overview'" :overview="overview" :loading="overviewLoading" :error="overviewError" @refresh="loadOverview" @navigate="switchPage" />
-						<PageConnection v-else-if="activePage === 'connection'" @saved="onConnectionSaved" />
+						<PageConnection v-else-if="activePage === 'connection'" :draft="connectionDraft" :reload-token="connectionReloadToken" :save-token="connectionSaveToken" @draft-change="onConnectionDraft" @draft-clear="onConnectionDraftClear" @saved="onConnectionSaved" />
 						<PageCapabilities v-else-if="activePage === 'capabilities'" />
 						<PageStartup v-else-if="activePage === 'startup'" />
 						<PageAbout v-else-if="activePage === 'about'" />
 						<PagePlugins v-else-if="activePage === 'plugins'" />
 						<PageHubOverview v-else-if="activePage === 'hub-overview'" />
 						<PageHubNodes v-else-if="activePage === 'hub-nodes'" />
-						<PageHubConfig v-else-if="activePage === 'hub-config'" />
+						<PageHubConfig v-else-if="activePage === 'hub-config'" :draft="hubConfigDraft" :reload-token="hubConfigReloadToken" :save-token="hubConfigSaveToken" @draft-change="onHubConfigDraft" @draft-clear="onHubConfigDraftClear" />
 						<PageHubLogs v-else-if="activePage === 'hub-logs'" />
 						<PageHubUpdate v-else-if="activePage === 'hub-update'" />
 					</view>
@@ -76,6 +90,7 @@
 
 <script>
 	import { callHost, errorText, hasWailsHost, textOr } from '../../lib/host'
+	import { clearDraft, hasAnyDraft, hasDraft, setDraft } from '../../lib/drafts'
 	import PageOverview from '../../components/PageOverview.uvue'
 	import PageConnection from '../../components/PageConnection.uvue'
 	import PageCapabilities from '../../components/PageCapabilities.uvue'
@@ -115,7 +130,19 @@
 				overviewError: '',
 				appVersion: '',
 				role: '',
-				identityError: ''
+				identityError: '',
+				// In-memory only: closing the window drops every draft, so a
+				// stale edit can never come back on the next launch.
+				draftCache: {},
+				reloadTokens: {
+					connection: 0,
+					'hub-config': 0
+				},
+				saveTokens: {
+					connection: 0,
+					'hub-config': 0
+				},
+				reportedDirty: false
 			}
 		},
 		computed: {
@@ -202,6 +229,27 @@
 			},
 			versionLabel() {
 				return this.appVersion ? 'v' + this.appVersion : 'Talon'
+			},
+			activeDraft() {
+				return hasDraft(this.draftCache, this.activePage)
+			},
+			connectionDraft() {
+				return this.draftCache.connection || null
+			},
+			hubConfigDraft() {
+				return this.draftCache['hub-config'] || null
+			},
+			connectionReloadToken() {
+				return this.reloadTokens.connection || 0
+			},
+			hubConfigReloadToken() {
+				return this.reloadTokens['hub-config'] || 0
+			},
+			connectionSaveToken() {
+				return this.saveTokens.connection || 0
+			},
+			hubConfigSaveToken() {
+				return this.saveTokens['hub-config'] || 0
 			}
 		},
 		mounted() {
@@ -279,10 +327,64 @@
 				}
 			},
 			switchPage(key) {
+				// Deliberately no interception: a page with an unsaved draft is
+				// still reachable, and its banner offers save/discard there.
 				this.activePage = key
 				if (key === 'overview') {
 					this.loadOverview()
 				}
+			},
+			onDraftChange(pageKey, draft) {
+				this.draftCache = setDraft(this.draftCache, pageKey, draft)
+				this.syncDirty()
+			},
+			onDraftClear(pageKey) {
+				this.draftCache = clearDraft(this.draftCache, pageKey)
+				this.syncDirty()
+			},
+			onConnectionDraft(draft) {
+				this.onDraftChange('connection', draft)
+			},
+			onConnectionDraftClear() {
+				this.onDraftClear('connection')
+			},
+			onHubConfigDraft(draft) {
+				this.onDraftChange('hub-config', draft)
+			},
+			onHubConfigDraftClear() {
+				this.onDraftClear('hub-config')
+			},
+			saveActiveDraft() {
+				const key = this.activePage
+				if (key !== 'connection' && key !== 'hub-config') {
+					return
+				}
+				const tokens = Object.assign({}, this.saveTokens)
+				tokens[key] = (tokens[key] || 0) + 1
+				this.saveTokens = tokens
+			},
+			discardActiveDraft() {
+				const key = this.activePage
+				if (key !== 'connection' && key !== 'hub-config') {
+					return
+				}
+				this.draftCache = clearDraft(this.draftCache, key)
+				// Bump the token so the child reloads from the backend and
+				// repopulates every field, rather than keeping the discarded text.
+				const tokens = Object.assign({}, this.reloadTokens)
+				tokens[key] = (tokens[key] || 0) + 1
+				this.reloadTokens = tokens
+				this.syncDirty()
+			},
+			syncDirty() {
+				const dirty = hasAnyDraft(this.draftCache)
+				if (dirty === this.reportedDirty) {
+					return
+				}
+				this.reportedDirty = dirty
+				// Backend keeps this flag for Wails OnBeforeClose. Older hosts
+				// without the binding are harmless: drafts still live in memory.
+				callHost('SetUnsavedDraft', dirty).catch(() => {})
 			},
 			onConnectionSaved() {
 				this.loadOverview()
@@ -424,5 +526,55 @@
 
 	.status-hover {
 		opacity: 0.82;
+	}
+
+	.draft-bar {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding: 10px 14px;
+		margin-bottom: 14px;
+		border-radius: 9px;
+		background-color: #2A2414;
+		border: 1px solid #7C5A16;
+	}
+
+	.draft-bar-text {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		flex: 1;
+		padding-right: 14px;
+	}
+
+	.draft-dot {
+		width: 8px;
+		height: 8px;
+		border-radius: 4px;
+		background-color: #FBBF24;
+		margin-right: 8px;
+	}
+
+	.draft-title {
+		font-size: 13px;
+		font-weight: 600;
+		color: #FBBF24;
+	}
+
+	.draft-actions {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.draft-btn {
+		height: 30px;
+		padding-left: 14px;
+		padding-right: 14px;
+	}
+
+	.draft-btn-gap {
+		margin-left: 8px;
 	}
 </style>

@@ -80,6 +80,41 @@ Windows 下 `talon node` / `talon hub` 会常驻托盘。hub 的「打开 Dashbo
 `config.toml` 显式配置了 `dashboard_url = "https://..."` 时出现；没有配置就不显示，
 不会猜地址。
 
+## 设置窗口：服务启停与日志
+
+`talon ui` 拉起的是独立的 `talon-ui.exe`，所以重启/停止 node 不会带走设置窗口。
+
+**启动页 → 服务状态**
+
+- 状态来自 `<data-dir>/talon-node.pid`（存在且 PID 仍存活时优先），否则按
+  `talon node --data-dir <data-dir>` 的命令行匹配。两条路都拿不到时显示
+  `unknown` 并写明原因，不会猜成 running/stopped。
+- `重启服务` 复用 CLI：以脱离进程树的方式执行
+  `<talon.exe> restart --data-dir <dir>`（Windows 使用
+  `CREATE_BREAKAWAY_FROM_JOB + DETACHED_PROCESS`，Linux 使用 `setsid`），
+  前端随后轮询状态 30 秒。
+- `停止服务` 只结束匹配到的 node 进程；**不删除开机自启项、不修改
+  config.toml**。停止后 Hub 会显示该节点离线，重启后自动恢复。
+- `talon restart` 当前只在 Windows 实现；Linux 上点重启会在 30 秒轮询后报错，
+  不会假装成功。停止在 Windows/Linux 都可用。
+
+**关于页 → 日志**
+
+- `导出`：把 `<data-dir>/logs/` 下最新的日志复制到
+  `<data-dir>/exports/talon-logs-YYYYMMDD-HHMMSS.log`，不弹系统文件选择框；
+  页面显示绝对路径，并可打开 exports 目录。
+- `清空`：先把原内容备份到
+  `<data-dir>/exports/talon-logs-cleared-YYYYMMDD-HHMMSS.log`，再原地截断
+  当前日志文件。**文件本身不会删除**，避免正在写日志的进程报错。
+
+**连接页 / Hub 配置页的未保存编辑**
+
+- 未保存的表单改动只存在内存中的 `draftCache`，切换页签不会丢失；目标页顶部
+  显示「有未保存的改动 [保存] [放弃]」。
+- 保存成功后清空该页草稿；放弃会清除草稿并重新从后端读取。
+- 关闭窗口时，如果仍有草稿，Wails 会弹出「有未保存的改动，确定关闭？」。
+- 草稿不落盘：重开窗口后不会出现上次遗留的脏数据。
+
 ## 未配置时的行为
 
 `talon node` 不再因为缺少 `hub` / `token` 直接退出，而是进入**待配置**状态：

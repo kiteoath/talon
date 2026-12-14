@@ -78,6 +78,19 @@ export interface VersionInfo {
 	dataDir: string
 }
 
+export interface ServiceStatus {
+	state: 'running' | 'stopped' | 'unknown' | string
+	pid: number
+	since: string
+	detail: string
+}
+
+export interface ExportResult {
+	ok: boolean
+	path: string
+	message: string
+}
+
 export interface LogInfo {
 	file: string
 	path: string

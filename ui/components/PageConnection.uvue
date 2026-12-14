@@ -111,9 +111,34 @@
 
 <script>
 	import { callHost, errorText, formatPairCode, isValidHub, isValidPairCode } from '../lib/host'
+	import { diffDraft, mergeDraft } from '../lib/drafts'
+
+	const DRAFT_FIELDS = ['hub', 'name', 'token', 'mode', 'pairCode']
 
 	export default {
-		emits: ['saved'],
+		props: {
+			draft: {
+				type: Object,
+				default: null
+			},
+			reloadToken: {
+				type: Number,
+				default: 0
+			},
+			saveToken: {
+				type: Number,
+				default: 0
+			}
+		},
+		emits: ['saved', 'draft-change', 'draft-clear'],
+		watch: {
+			reloadToken() {
+				this.load(false)
+			},
+			saveToken() {
+				this.triggerSave()
+			}
+		},
 		data() {
 			return {
 				hub: '',
@@ -131,6 +156,13 @@
 				showToken: false,
 				tokenDirty: false,
 				pairCode: '',
+				baseline: {
+					hub: '',
+					name: '',
+					token: '',
+					mode: 'pair',
+					pairCode: ''
+				},
 				error: '',
 				result: {
 					tone: '',
@@ -179,46 +211,94 @@
 			this.load()
 		},
 		methods: {
-			async load() {
+			async load(applyDraft) {
+				const useDraft = applyDraft !== false
 				this.loading = true
 				this.error = ''
 				try {
 					const c = await callHost('GetConnection')
 					const data = c || {}
-					this.hub = data.hub || ''
-					this.token = data.token || ''
-					this.name = data.name || ''
 					this.hostname = data.hostname || ''
 					this.namePlaceholder = this.hostname ? '留空使用 ' + this.hostname : '留空使用系统主机名'
 					this.configPath = data.configPath || ''
 					this.hasToken = !!data.hasToken
 					this.dedicated = !!data.dedicated
-					this.tokenDirty = false
 					if (!this.modeChosen) {
 						// 首次打开：已保存令牌的机器默认停在「共享令牌」，全新机器
 						// 默认走「配对码」。之后刷新不再改动用户当前选择。
 						this.mode = this.hasToken ? 'token' : 'pair'
 						this.modeChosen = true
 					}
+					const loaded = {
+						hub: data.hub || '',
+						name: data.name || '',
+						token: data.token || '',
+						mode: this.mode,
+						pairCode: ''
+					}
+					this.baseline = loaded
+					const merged = useDraft && this.draft ? mergeDraft(loaded, this.draft, DRAFT_FIELDS) : loaded
+					this.hub = merged.hub
+					this.name = merged.name
+					this.token = merged.token
+					this.mode = merged.mode === 'token' ? 'token' : 'pair'
+					this.modeChosen = true
+					this.pairCode = merged.pairCode || ''
+					this.tokenDirty = useDraft && !!(this.draft && this.token !== loaded.token)
+					this.syncDraft()
 				} catch (e) {
 					this.error = errorText(e)
 				} finally {
 					this.loading = false
 				}
 			},
+			currentFields() {
+				return {
+					hub: this.hub,
+					name: this.name,
+					mode: this.mode,
+					// Inactive credential inputs are not edits: switching mode
+					// clears the other field on purpose and must not leave a draft.
+					token: this.mode === 'token' ? this.token : this.baseline.token,
+					pairCode: this.mode === 'pair' ? this.pairCode : ''
+				}
+			},
+			syncDraft() {
+				const draft = diffDraft(this.baseline, this.currentFields(), DRAFT_FIELDS)
+				this.$emit('draft-change', draft)
+			},
+			markSaved() {
+				this.baseline = this.currentFields()
+				this.tokenDirty = false
+				this.$emit('draft-clear')
+			},
+			triggerSave() {
+				if (this.busy) {
+					return
+				}
+				if (this.mode === 'pair' && this.pairCode.trim()) {
+					this.goPair()
+				} else {
+					this.goSave()
+				}
+			},
 			onHubInput(e) {
 				this.hub = e && e.detail ? e.detail.value : ''
+				this.syncDraft()
 			},
 			onTokenInput(e) {
 				this.token = e && e.detail ? e.detail.value : ''
 				this.tokenDirty = true
+				this.syncDraft()
 			},
 			onNameInput(e) {
 				this.name = e && e.detail ? e.detail.value : ''
+				this.syncDraft()
 			},
 			onPairInput(e) {
 				const raw = e && e.detail ? e.detail.value : ''
 				this.pairCode = formatPairCode(raw)
+				this.syncDraft()
 			},
 			toggleToken() {
 				this.showToken = !this.showToken
@@ -240,6 +320,7 @@
 				} else {
 					this.pairCode = ''
 				}
+				this.syncDraft()
 			},
 			async restoreName() {
 				if (this.busy) {
@@ -264,6 +345,7 @@
 					return
 				}
 				this.name = hostname
+				this.syncDraft()
 				this.setResult('ok', '已填入系统名称', '节点名已填为 ' + hostname + '，保存或配对后生效。', '')
 			},
 			maskedToken() {
@@ -306,6 +388,7 @@
 					const r = await callHost('SaveConnection', this.hub.trim(), tokenArg, this.name.trim())
 					if (r && r.ok) {
 						this.setResult('ok', '已保存', r.message || '配置已写入。', r.configPath || '')
+						this.markSaved()
 						this.$emit('saved')
 					} else {
 						this.setResult('error', '保存失败', (r && r.message) || '后端没有返回原因。', r && r.configPath ? r.configPath : '')
@@ -367,8 +450,9 @@
 						}
 						this.setResult('ok', '配对成功', '已换发本机专属令牌。' + (r.message ? ' ' + r.message : ''), detail.join('  '))
 						this.pairCode = ''
+						this.markSaved()
 						this.$emit('saved')
-						await this.load()
+						await this.load(false)
 					} else {
 						this.setResult('error', '配对失败', (r && r.message) || '后端没有返回原因。', '')
 					}

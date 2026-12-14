@@ -12,7 +12,11 @@ export function CheckCuaUpdate():Promise<ui.ActionResult>;
 
 export function CheckUpdate():Promise<ui.UpdateInfo>;
 
+export function ClearLogs():Promise<ui.ActionResult>;
+
 export function EnsureBrowserRuntime(arg1:string):Promise<ui.ActionResult>;
+
+export function ExportLogs():Promise<ui.ExportResult>;
 
 export function GetAudit(arg1:number,arg2:string,arg3:string):Promise<ui.HubAuditList>;
 
@@ -32,6 +36,8 @@ export function GetLogs():Promise<ui.LogInfo>;
 
 export function GetOverview():Promise<ui.Overview>;
 
+export function GetServiceStatus():Promise<ui.ServiceStatus>;
+
 export function GetStartup():Promise<ui.StartupInfo>;
 
 export function GetUpdateMirror():Promise<ui.UpdateMirrorInfo>;
@@ -41,6 +47,8 @@ export function GetVersion():Promise<ui.VersionInfo>;
 export function ListNodes():Promise<ui.HubNodeList>;
 
 export function OpenDataFolder():Promise<ui.ActionResult>;
+
+export function OpenExportsFolder():Promise<ui.ActionResult>;
 
 export function OpenLogFolder():Promise<ui.ActionResult>;
 
@@ -53,6 +61,8 @@ export function RejectNode(arg1:string):Promise<ui.HubActionResult>;
 export function RemoveNode(arg1:string):Promise<ui.HubActionResult>;
 
 export function ResetHubToken():Promise<ui.TokenResetResult>;
+
+export function RestartService():Promise<ui.ActionResult>;
 
 export function Role():Promise<string>;
 
@@ -70,10 +80,14 @@ export function SetCuaAutostart(arg1:boolean):Promise<ui.CuaStatus>;
 
 export function SetStartMinimized(arg1:boolean):Promise<ui.StartupInfo>;
 
+export function SetUnsavedDraft(arg1:boolean):Promise<void>;
+
 export function StartCuaDaemon():Promise<ui.ActionResult>;
 
 export function StartHub():Promise<ui.StartHubResult>;
 
 export function StopCuaDaemon():Promise<ui.ActionResult>;
+
+export function StopService():Promise<ui.ActionResult>;
 
 export function TestConnection(arg1:string,arg2:string):Promise<ui.TestResult>;

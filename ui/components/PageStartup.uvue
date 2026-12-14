@@ -42,6 +42,68 @@
 		</view>
 
 		<view class="card">
+			<view class="card-head-row">
+				<view class="card-head-text">
+					<text class="card-title">服务状态</text>
+					<text class="card-sub">控制本机 node 进程；不会修改自启项或 config.toml。</text>
+				</view>
+				<view :class="['badge', serviceTone]">
+					<text class="badge-text">{{ serviceStateShort }}</text>
+				</view>
+			</view>
+
+			<view class="service-state-row">
+				<view :class="['service-dot', serviceDotClass]"></view>
+				<text class="service-state-text">{{ serviceStateText }}</text>
+			</view>
+
+			<view v-if="service.detail" class="kv kv-last">
+				<text class="label">说明</text>
+				<text class="value value-dim service-detail">{{ service.detail }}</text>
+			</view>
+
+			<view v-if="serviceError" class="result result-error mt-10">
+				<text class="result-title">读取服务状态失败</text>
+				<text class="result-msg">{{ serviceError }}</text>
+			</view>
+
+			<view v-if="serviceNotice" :class="['result', serviceNoticeClass, 'mt-10']">
+				<text class="result-title">{{ serviceNoticeTitle }}</text>
+				<text class="result-msg">{{ serviceNotice }}</text>
+			</view>
+
+			<view v-if="showStopConfirm" class="result result-warn mt-10">
+				<text class="result-title">确认停止节点服务？</text>
+				<text class="result-msg">停止后 Hub 会显示此节点离线，重启后自动恢复。停止不会删除开机自启项，也不会修改配置。</text>
+				<view class="btn-row">
+					<view class="btn" hover-class="btn-hover" @click="cancelStop">
+						<text class="btn-text">取消</text>
+					</view>
+					<view :class="['btn', 'btn-danger', 'btn-gap', serviceBusy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="confirmStop">
+						<text class="btn-text btn-text-danger">{{ serviceBusy === 'stop' ? '停止中…' : '确认停止' }}</text>
+					</view>
+				</view>
+			</view>
+
+			<view v-if="!showStopConfirm" class="btn-row">
+				<view v-if="service.state === 'running'" :class="['btn', 'btn-primary', serviceBusy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="restartService">
+					<text class="btn-text btn-text-dark">{{ serviceBusy === 'restart' ? '处理中…' : '重启服务' }}</text>
+				</view>
+				<view v-else-if="service.state === 'stopped'" :class="['btn', 'btn-primary', serviceBusy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="startService">
+					<text class="btn-text btn-text-dark">{{ serviceBusy === 'start' ? '处理中…' : '启动服务' }}</text>
+				</view>
+				<view v-else :class="['btn', 'btn-ghost', serviceBusy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="loadService(false)">
+					<text class="btn-text">{{ serviceBusy === 'probe' ? '检测中…' : '刷新状态' }}</text>
+				</view>
+				<view v-if="service.state === 'running'" :class="['btn', 'btn-danger', 'btn-gap', serviceBusy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="askStop">
+					<text class="btn-text btn-text-danger">停止服务</text>
+				</view>
+			</view>
+
+			<text class="tiny dim mt-6">停止后 Hub 会显示此节点离线，重启后自动恢复。服务启停只作用于 node 进程，不会改动自启项与配置。</text>
+		</view>
+
+		<view class="card">
 			<view class="switch-row">
 				<view class="switch-text">
 					<text class="row-title">启动时最小化</text>
@@ -123,7 +185,25 @@
 				loading: true,
 				busy: '',
 				notice: '',
-				error: ''
+				error: '',
+				service: {
+					state: 'unknown',
+					pid: 0,
+					since: '',
+					detail: ''
+				},
+				serviceLoading: false,
+				serviceBusy: '',
+				serviceNotice: '',
+				serviceNoticeOK: false,
+				serviceError: '',
+				showStopConfirm: false,
+				waitingForRunning: false,
+				waitDeadline: 0,
+				waitStartedAt: 0,
+				waitOldPID: 0,
+				waitTarget: '',
+				servicePollTimer: null
 			}
 		},
 		computed: {
@@ -160,10 +240,74 @@
 			},
 			noticeTitle() {
 				return this.noticeClass === 'result-error' ? '操作未完成' : '已更新'
+			},
+			serviceStateShort() {
+				const state = this.service && this.service.state ? this.service.state : 'unknown'
+				if (state === 'running') {
+					return '运行中'
+				}
+				if (state === 'stopped') {
+					return '已停止'
+				}
+				return '状态未知'
+			},
+			serviceStateText() {
+				const state = this.service && this.service.state ? this.service.state : 'unknown'
+				if (state === 'running') {
+					let text = '运行中'
+					if (this.service.pid) {
+						text += '（PID ' + this.service.pid
+						if (this.service.since) {
+							text += '，自 ' + this.service.since
+						}
+						text += '）'
+					}
+					return text
+				}
+				if (state === 'stopped') {
+					return '已停止'
+				}
+				return '状态未知'
+			},
+			serviceTone() {
+				const state = this.service && this.service.state ? this.service.state : 'unknown'
+				if (state === 'running') {
+					return 'badge-ok'
+				}
+				if (state === 'stopped') {
+					return 'badge-idle'
+				}
+				return 'badge-warn'
+			},
+			serviceDotClass() {
+				const state = this.service && this.service.state ? this.service.state : 'unknown'
+				if (state === 'running') {
+					return 'service-dot-ok'
+				}
+				if (state === 'stopped') {
+					return 'service-dot-idle'
+				}
+				return 'service-dot-warn'
+			},
+			serviceNoticeClass() {
+				return this.serviceNoticeOK ? 'result-ok' : 'result-error'
+			},
+			serviceNoticeTitle() {
+				return this.serviceNoticeOK ? '服务状态' : '操作未完成'
 			}
 		},
 		mounted() {
 			this.load()
+			this.loadService(false)
+			this.servicePollTimer = setInterval(() => {
+				this.loadService(true)
+			}, 5000)
+		},
+		unmounted() {
+			if (this.servicePollTimer) {
+				clearInterval(this.servicePollTimer)
+				this.servicePollTimer = null
+			}
 		},
 		methods: {
 			async load() {
@@ -212,6 +356,152 @@
 					await this.load()
 				} finally {
 					this.busy = ''
+				}
+			},
+			async loadService(silent) {
+				if (this.serviceLoading) {
+					return
+				}
+				this.serviceLoading = true
+				if (!silent) {
+					this.serviceBusy = 'probe'
+				}
+				try {
+					const st = await callHost('GetServiceStatus')
+					this.service = st || { state: 'unknown', pid: 0, since: '', detail: '' }
+					this.serviceError = ''
+					this.checkWaitingResult()
+				} catch (e) {
+					if (!silent) {
+						this.serviceError = errorText(e)
+					}
+				} finally {
+					this.serviceLoading = false
+					if (!silent && this.serviceBusy === 'probe') {
+						this.serviceBusy = ''
+					}
+				}
+			},
+			checkWaitingResult() {
+				if (!this.waitingForRunning) {
+					return
+				}
+				const now = Date.now()
+				const running = this.service && this.service.state === 'running'
+				if (running) {
+					const pidIsNew = !this.waitOldPID || Number(this.service.pid) !== this.waitOldPID
+					// A restart must not accept the old process still winding down,
+					// even after a long wait: that would report a restart that did
+					// not happen. Only a different PID proves the new process.
+					if (this.waitTarget !== 'restart' || pidIsNew) {
+						this.waitingForRunning = false
+						this.serviceBusy = ''
+						this.serviceNoticeOK = true
+						this.serviceNotice = this.waitTarget === 'start'
+							? '节点服务已启动，Hub 会自动恢复在线。'
+							: '节点服务已重启，Hub 会自动恢复在线。'
+						return
+					}
+				}
+				if (now >= this.waitDeadline) {
+					this.waitingForRunning = false
+					this.serviceBusy = ''
+					this.serviceNoticeOK = false
+					const action = this.waitTarget === 'start' ? '启动' : '重启'
+					this.serviceNotice = action + '命令已发出，但 30 秒内没有检测到新的节点进程。请查看日志，或稍后刷新状态。'
+				}
+			},
+			async restartService() {
+				if (this.serviceBusy) {
+					return
+				}
+				this.showStopConfirm = false
+				this.serviceNotice = ''
+				this.serviceError = ''
+				this.serviceBusy = 'restart'
+				this.waitOldPID = this.service && this.service.pid ? Number(this.service.pid) : 0
+				try {
+					const r = await callHost('RestartService')
+					if (!r || !r.ok) {
+						this.serviceBusy = ''
+						this.serviceNoticeOK = false
+						this.serviceNotice = (r && r.message) || '后端没有返回重启结果。'
+						return
+					}
+					this.beginWaiting('restart', r.message)
+				} catch (e) {
+					this.serviceBusy = ''
+					this.serviceNoticeOK = false
+					this.serviceNotice = errorText(e)
+				}
+			},
+			async startService() {
+				if (this.serviceBusy) {
+					return
+				}
+				this.showStopConfirm = false
+				this.serviceNotice = ''
+				this.serviceError = ''
+				this.serviceBusy = 'start'
+				this.waitOldPID = 0
+				try {
+					const r = await callHost('RestartService')
+					if (!r || !r.ok) {
+						this.serviceBusy = ''
+						this.serviceNoticeOK = false
+						this.serviceNotice = (r && r.message) || '后端没有返回启动结果。'
+						return
+					}
+					this.beginWaiting('start', r.message)
+				} catch (e) {
+					this.serviceBusy = ''
+					this.serviceNoticeOK = false
+					this.serviceNotice = errorText(e)
+				}
+			},
+			beginWaiting(target, message) {
+				this.waitingForRunning = true
+				this.waitTarget = target
+				this.waitStartedAt = Date.now()
+				this.waitDeadline = this.waitStartedAt + 30000
+				this.serviceNoticeOK = true
+				this.serviceNotice = message || '正在等待节点恢复…'
+				this.serviceBusy = target
+				this.loadService(true)
+			},
+			askStop() {
+				if (this.serviceBusy) {
+					return
+				}
+				this.serviceNotice = ''
+				this.showStopConfirm = true
+			},
+			cancelStop() {
+				this.showStopConfirm = false
+			},
+			async confirmStop() {
+				if (this.serviceBusy) {
+					return
+				}
+				this.serviceBusy = 'stop'
+				this.serviceNotice = ''
+				this.serviceError = ''
+				try {
+					const r = await callHost('StopService')
+					if (r && r.ok) {
+						this.serviceNoticeOK = true
+						this.serviceNotice = (r && r.message) || '节点服务已停止。'
+					} else {
+						this.serviceNoticeOK = false
+						this.serviceNotice = (r && r.message) || '后端没有返回停止结果。'
+					}
+				} catch (e) {
+					this.serviceNoticeOK = false
+					this.serviceNotice = errorText(e)
+				} finally {
+					this.showStopConfirm = false
+					this.serviceBusy = ''
+					await this.loadService(true)
 				}
 			},
 			val(value) {
@@ -271,5 +561,59 @@
 		display: flex;
 		flex-direction: row;
 		justify-content: flex-end;
+	}
+
+	.card-head-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		margin-bottom: 6px;
+	}
+
+	.card-head-text {
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+		padding-right: 10px;
+	}
+
+	.service-state-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		margin-top: 8px;
+		margin-bottom: 4px;
+	}
+
+	.service-dot {
+		width: 9px;
+		height: 9px;
+		border-radius: 5px;
+		margin-right: 8px;
+		background-color: #6B6B73;
+	}
+
+	.service-dot-ok {
+		background-color: #4ADE80;
+	}
+
+	.service-dot-idle {
+		background-color: #6B6B73;
+	}
+
+	.service-dot-warn {
+		background-color: #FBBF24;
+	}
+
+	.service-state-text {
+		font-size: 14px;
+		font-weight: 600;
+		color: #E8E8EC;
+	}
+
+	.service-detail {
+		line-height: 18px;
+		word-break: break-all;
 	}
 </style>

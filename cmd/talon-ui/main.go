@@ -80,6 +80,7 @@ func main() {
 		BackgroundColour: options.NewRGB(15, 18, 24),
 		AssetServer:      &assetserver.Options{Assets: assets},
 		OnStartup:        app.startup,
+		OnBeforeClose:    app.beforeClose,
 		Bind:             []interface{}{app},
 	})
 	if err != nil {

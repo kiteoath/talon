@@ -22,8 +22,16 @@ export function CheckUpdate() {
   return window['go']['main']['App']['CheckUpdate']();
 }
 
+export function ClearLogs() {
+  return window['go']['main']['App']['ClearLogs']();
+}
+
 export function EnsureBrowserRuntime(arg1) {
   return window['go']['main']['App']['EnsureBrowserRuntime'](arg1);
+}
+
+export function ExportLogs() {
+  return window['go']['main']['App']['ExportLogs']();
 }
 
 export function GetAudit(arg1, arg2, arg3) {
@@ -62,6 +70,10 @@ export function GetOverview() {
   return window['go']['main']['App']['GetOverview']();
 }
 
+export function GetServiceStatus() {
+  return window['go']['main']['App']['GetServiceStatus']();
+}
+
 export function GetStartup() {
   return window['go']['main']['App']['GetStartup']();
 }
@@ -80,6 +92,10 @@ export function ListNodes() {
 
 export function OpenDataFolder() {
   return window['go']['main']['App']['OpenDataFolder']();
+}
+
+export function OpenExportsFolder() {
+  return window['go']['main']['App']['OpenExportsFolder']();
 }
 
 export function OpenLogFolder() {
@@ -104,6 +120,10 @@ export function RemoveNode(arg1) {
 
 export function ResetHubToken() {
   return window['go']['main']['App']['ResetHubToken']();
+}
+
+export function RestartService() {
+  return window['go']['main']['App']['RestartService']();
 }
 
 export function Role() {
@@ -138,6 +158,10 @@ export function SetStartMinimized(arg1) {
   return window['go']['main']['App']['SetStartMinimized'](arg1);
 }
 
+export function SetUnsavedDraft(arg1) {
+  return window['go']['main']['App']['SetUnsavedDraft'](arg1);
+}
+
 export function StartCuaDaemon() {
   return window['go']['main']['App']['StartCuaDaemon']();
 }
@@ -148,6 +172,10 @@ export function StartHub() {
 
 export function StopCuaDaemon() {
   return window['go']['main']['App']['StopCuaDaemon']();
+}
+
+export function StopService() {
+  return window['go']['main']['App']['StopService']();
 }
 
 export function TestConnection(arg1, arg2) {

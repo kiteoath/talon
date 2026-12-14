@@ -56,6 +56,13 @@ type Core struct {
 	Role string
 
 	mu sync.Mutex
+
+	// The service hooks below are nil in production and replaced by tests so
+	// status/stop/restart can be exercised without touching a real node.
+	probeServiceFn func(dataDir, nodeExe string) (serviceProcess, bool, string, error)
+	stopServiceFn  func(proc serviceProcess) error
+	startServiceFn func(exe string, args []string, dir string, env []string) (int, error)
+	stopTimeout    time.Duration
 }
 
 // NewCore creates a backend rooted at dataDir.
@@ -796,28 +803,7 @@ func (c *Core) SetStartMinimized(enabled bool) StartupInfo {
 }
 
 func (c *Core) autostartCommand() (string, string, error) {
-	exe := c.NodeExe
-	if exe == "" {
-		self, err := os.Executable()
-		if err != nil {
-			return "", "", fmt.Errorf("无法定位程序目录：%v", err)
-		}
-		dir := filepath.Dir(self)
-		// Windows ships talon.exe; Linux and the other Unix builds use talon.
-		nodeName := "talon.exe"
-		if runtime.GOOS != "windows" {
-			nodeName = "talon"
-		}
-		candidate := filepath.Join(dir, nodeName)
-		if _, err := os.Stat(candidate); err == nil {
-			exe = candidate
-		} else if strings.EqualFold(filepath.Base(self), nodeName) {
-			exe = self
-		} else {
-			return "", "", fmt.Errorf("同目录下找不到 %s，无法生成开机自启命令。", nodeName)
-		}
-	}
-	abs, err := filepath.Abs(exe)
+	abs, err := c.nodeExecutable()
 	if err != nil {
 		return "", "", err
 	}
@@ -983,6 +969,137 @@ func (c *Core) OpenLogFolder() ActionResult {
 		return ActionResult{Message: err.Error()}
 	}
 	return ActionResult{OK: true, Message: "已打开日志位置。"}
+}
+
+// ExportResult is returned by ExportLogs.
+type ExportResult struct {
+	OK      bool   `json:"ok"`
+	Path    string `json:"path"`
+	Message string `json:"message"`
+}
+
+// ExportLogs copies the newest log file into <data-dir>/exports/. It never
+// opens a system file picker: a fixed export directory is predictable and
+// cannot block the Wails window.
+func (c *Core) ExportLogs() ExportResult {
+	src, err := c.latestLogPath()
+	if err != nil || src == "" {
+		return ExportResult{Message: "还没有可导出的日志文件（" + filepath.Join(c.DataDir, "logs") + "）。"}
+	}
+	dir := filepath.Join(c.DataDir, "exports")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return ExportResult{Message: "创建导出目录失败：" + err.Error()}
+	}
+	base := "talon-logs-" + time.Now().Format("20060102-150405")
+	dst := uniqueFilePath(dir, base, ".log")
+	if err := copyFile(src, dst); err != nil {
+		_ = os.Remove(dst)
+		return ExportResult{Message: "导出日志失败：" + err.Error()}
+	}
+	return ExportResult{OK: true, Path: dst, Message: "已导出到 " + dst}
+}
+
+// ClearLogs backs up the newest log to exports/ and then truncates the original
+// in place. The file itself is never deleted: `talon node` keeps the same file
+// handle open while it logs.
+func (c *Core) ClearLogs() ActionResult {
+	src, err := c.latestLogPath()
+	if err != nil || src == "" {
+		return ActionResult{Message: "还没有可清空的日志文件（" + filepath.Join(c.DataDir, "logs") + "）。"}
+	}
+	dir := filepath.Join(c.DataDir, "exports")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return ActionResult{Message: "创建备份目录失败：" + err.Error()}
+	}
+	base := "talon-logs-cleared-" + time.Now().Format("20060102-150405")
+	backup := uniqueFilePath(dir, base, ".log")
+	if err := copyFile(src, backup); err != nil {
+		_ = os.Remove(backup)
+		return ActionResult{Message: "备份日志失败，未清空：" + err.Error()}
+	}
+	f, err := os.OpenFile(src, os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return ActionResult{Message: "清空日志失败（备份已保留在 " + backup + "）：" + err.Error()}
+	}
+	if err := f.Close(); err != nil {
+		return ActionResult{Message: "清空日志失败（备份已保留在 " + backup + "）：" + err.Error()}
+	}
+	return ActionResult{OK: true, Message: "已清空日志；原内容备份到 " + backup}
+}
+
+// OpenExportsFolder opens the export directory with the newest export selected.
+func (c *Core) OpenExportsFolder() ActionResult {
+	dir := filepath.Join(c.DataDir, "exports")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return ActionResult{Message: "创建导出目录失败：" + err.Error()}
+	}
+	path := newestFile(dir, ".log")
+	target := dir
+	selectFile := false
+	if path != "" {
+		target = path
+		selectFile = true
+	}
+	if err := platformOpenPath(target, selectFile); err != nil {
+		return ActionResult{Message: err.Error()}
+	}
+	return ActionResult{OK: true, Message: "已打开导出目录。"}
+}
+
+// uniqueFilePath returns dir/base+ext, appending -2, -3… when a file from the
+// same second already exists. Tests rely on the first name being exact.
+func uniqueFilePath(dir, base, ext string) string {
+	candidate := filepath.Join(dir, base+ext)
+	if _, err := os.Stat(candidate); err != nil {
+		return candidate
+	}
+	for i := 2; ; i++ {
+		candidate = filepath.Join(dir, fmt.Sprintf("%s-%d%s", base, i, ext))
+		if _, err := os.Stat(candidate); err != nil {
+			return candidate
+		}
+	}
+}
+
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		return err
+	}
+	return out.Close()
+}
+
+// newestFile returns the newest regular file with the given suffix in dir.
+func newestFile(dir, suffix string) string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return ""
+	}
+	var best string
+	var bestTime time.Time
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(strings.ToLower(e.Name()), strings.ToLower(suffix)) {
+			continue
+		}
+		fi, err := e.Info()
+		if err != nil {
+			continue
+		}
+		if best == "" || fi.ModTime().After(bestTime) {
+			best = filepath.Join(dir, e.Name())
+			bestTime = fi.ModTime()
+		}
+	}
+	return best
 }
 
 // OpenDataFolder opens the data directory.

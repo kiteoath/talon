@@ -213,6 +213,22 @@ export namespace ui {
 	        this.message = source["message"];
 	    }
 	}
+	export class ExportResult {
+	    ok: boolean;
+	    path: string;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ExportResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ok = source["ok"];
+	        this.path = source["path"];
+	        this.message = source["message"];
+	    }
+	}
 	export class HubActionResult {
 	    ok: boolean;
 	    message: string;
@@ -573,6 +589,24 @@ export namespace ui {
 	        this.ok = source["ok"];
 	        this.message = source["message"];
 	        this.configPath = source["configPath"];
+	    }
+	}
+	export class ServiceStatus {
+	    state: string;
+	    pid: number;
+	    since: string;
+	    detail: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ServiceStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.state = source["state"];
+	        this.pid = source["pid"];
+	        this.since = source["since"];
+	        this.detail = source["detail"];
 	    }
 	}
 	export class StartHubResult {

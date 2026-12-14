@@ -265,11 +265,37 @@
 
 <script>
 	import { callHost, errorText, textOr } from '../lib/host'
+	import { diffDraft, mergeDraft } from '../lib/drafts'
 	import UpdateMirrorPicker from './UpdateMirrorPicker.uvue'
+
+	const HUB_DRAFT_FIELDS = ['threshold', 'failWindow', 'lockout', 'proxies']
 
 	export default {
 		components: {
 			UpdateMirrorPicker
+		},
+		props: {
+			draft: {
+				type: Object,
+				default: null
+			},
+			reloadToken: {
+				type: Number,
+				default: 0
+			},
+			saveToken: {
+				type: Number,
+				default: 0
+			}
+		},
+		emits: ['draft-change', 'draft-clear'],
+		watch: {
+			reloadToken() {
+				this.load(false)
+			},
+			saveToken() {
+				this.save()
+			}
 		},
 		data() {
 			return {
@@ -293,6 +319,12 @@
 					message: ''
 				},
 				snapshot: {
+					threshold: '',
+					failWindow: '',
+					lockout: '',
+					proxies: ''
+				},
+				baseline: {
 					threshold: '',
 					failWindow: '',
 					lockout: '',
@@ -435,42 +467,67 @@
 			val(value) {
 				return textOr(value, '—')
 			},
-			async load() {
+			async load(applyDraft) {
+				const useDraft = applyDraft !== false
 				this.loading = true
 				this.error = ''
 				try {
 					const r = await callHost('GetHubConfig')
 					const data = r || {}
 					this.info = data
-					this.threshold = data.failThreshold ? String(data.failThreshold) : ''
-					this.failWindow = data.failWindow || ''
-					this.lockout = data.lockout || ''
-					this.proxies = Array.isArray(data.trustedProxies) ? data.trustedProxies.join(', ') : ''
-					this.snapshot = {
-						threshold: this.threshold,
-						failWindow: this.failWindow,
-						lockout: this.lockout,
-						proxies: this.proxies
+					const loaded = {
+						threshold: data.failThreshold ? String(data.failThreshold) : '',
+						failWindow: data.failWindow || '',
+						lockout: data.lockout || '',
+						proxies: Array.isArray(data.trustedProxies) ? data.trustedProxies.join(', ') : ''
 					}
+					this.baseline = loaded
+					this.snapshot = Object.assign({}, loaded)
+					const merged = useDraft && this.draft ? mergeDraft(loaded, this.draft, HUB_DRAFT_FIELDS) : loaded
+					this.threshold = merged.threshold
+					this.failWindow = merged.failWindow
+					this.lockout = merged.lockout
+					this.proxies = merged.proxies
 					this.tokenRevealed = false
 					this.tokenConfirm = false
+					this.syncDraft()
 				} catch (e) {
 					this.error = errorText(e)
 				} finally {
 					this.loading = false
 				}
 			},
+			currentFields() {
+				return {
+					threshold: this.threshold,
+					failWindow: this.failWindow,
+					lockout: this.lockout,
+					proxies: this.proxies
+				}
+			},
+			syncDraft() {
+				const draft = diffDraft(this.baseline, this.currentFields(), HUB_DRAFT_FIELDS)
+				this.$emit('draft-change', draft)
+			},
+			markSaved() {
+				this.baseline = this.currentFields()
+				this.$emit('draft-clear')
+			},
 			onThresholdInput(e) {
 				this.threshold = e && e.detail ? e.detail.value : ''
+				this.syncDraft()
 			},
 			onFailWindowInput(e) {
 				this.failWindow = e && e.detail ? e.detail.value : ''
+				this.syncDraft()
 			},
 			onLockoutInput(e) {
 				this.lockout = e && e.detail ? e.detail.value : ''
+				this.syncDraft()
 			},
 			onProxiesInput(e) {
 				this.proxies = e && e.detail ? e.detail.value : ''
+				this.syncDraft()
 			},
 			clearBrowserNotice() {
 				this.browserNotice = {
@@ -789,6 +846,7 @@
 				this.failWindow = this.snapshot.failWindow
 				this.lockout = this.snapshot.lockout
 				this.proxies = this.snapshot.proxies
+				this.syncDraft()
 				this.saveResult = {
 					ok: false,
 					title: '',
@@ -835,7 +893,8 @@
 					const cfg = this.buildConfig()
 					const r = await callHost('SaveHubConfig', cfg)
 					if (r && r.ok) {
-						await this.load()
+						this.markSaved()
+						await this.load(false)
 						this.lastSavedLabel = this.nowLabel()
 						this.saveResult = {
 							ok: true,

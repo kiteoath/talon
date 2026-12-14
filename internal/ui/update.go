@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -385,13 +386,31 @@ func replaceExecutable(exe, newPath string) error {
 	return lastErr
 }
 
+// nodeExecutable resolves the talon binary that runs the node role. The UI is
+// normally launched by `talon ui` with --node-exe; the same-directory fallback
+// keeps `talon-ui.exe` usable when it was started by hand.
 func (c *Core) nodeExecutable() (string, error) {
 	if c.NodeExe != "" {
 		return filepath.Abs(c.NodeExe)
 	}
-	cmd, exe, err := c.autostartCommand()
-	_ = cmd
-	return exe, err
+	self, err := os.Executable()
+	if err != nil {
+		return "", fmt.Errorf("无法定位程序目录：%v", err)
+	}
+	dir := filepath.Dir(self)
+	// Windows ships talon.exe; Linux and the other Unix builds use talon.
+	nodeName := "talon.exe"
+	if runtime.GOOS != "windows" {
+		nodeName = "talon"
+	}
+	candidate := filepath.Join(dir, nodeName)
+	if _, err := os.Stat(candidate); err == nil {
+		return filepath.Abs(candidate)
+	}
+	if strings.EqualFold(filepath.Base(self), nodeName) {
+		return filepath.Abs(self)
+	}
+	return "", fmt.Errorf("同目录下找不到 %s，无法定位节点程序。", nodeName)
 }
 
 // parseVersion accepts "1.2.3", "v1.2.3" and prerelease suffixes such as
