@@ -19,6 +19,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"talon/internal/audit"
 	"talon/internal/config"
 	"talon/internal/executor"
 	"talon/internal/protocol"
@@ -188,6 +189,11 @@ func (c *client) runOnce(ctx context.Context) error {
 	// 与 hub 侧一致：容下 fs.write 的 3 MiB 内容（base64 后 ~4 MiB）装在
 	// 一个 exec.start 帧里。
 	ws.SetReadLimit(8 << 20)
+
+	// Reload the local policy before every hello so a capability toggled in the
+	// settings window is reflected in the advertised Capabilities list on the
+	// next connection (and in every local invocation immediately).
+	c.loadPolicy()
 
 	hello := protocol.Hello{
 		Type: "hello",
@@ -361,6 +367,32 @@ func sendExecData(s *session, id, stream string, data []byte) {
 	}
 }
 
+// loadPolicy reloads config.toml into the process-wide executor policy and
+// returns it. The node reads the file on every invocation so switching a
+// capability in the settings window takes effect on the very next call without
+// restarting the node.
+func (c *client) loadPolicy() *executor.Policy {
+	var values config.Values
+	if c.cfg.DataDir != "" {
+		if loaded, err := config.Load(c.cfg.DataDir); err == nil {
+			values = loaded
+		}
+	}
+	p := executor.PolicyFromValues(values, nil)
+	executor.SetPolicy(p)
+	return p
+}
+
+// auditSource identifies the caller for the local audit trail. Remote nodes
+// are driven by the Hub; local-branch calls are recorded by the Hub itself as
+// "local".
+func (c *client) auditSource() string {
+	if c.cfg.NodeID != "" {
+		return "hub:" + c.cfg.NodeID
+	}
+	return "hub"
+}
+
 func (c *client) handleExec(s *session, req protocol.ExecStart, ptyIn *executor.PTYInput) {
 	runCtx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -383,6 +415,9 @@ func (c *client) handleExec(s *session, req protocol.ExecStart, ptyIn *executor.
 		c.runMu.Unlock()
 	}()
 
+	policy := c.loadPolicy()
+	runCtx = executor.WithPolicy(runCtx, policy)
+
 	start := time.Now()
 	res, err := executor.Run(runCtx, req.Action, req.Params, func(ch executor.Chunk) {
 		sendExecData(s, req.ID, ch.Stream, ch.Data)
@@ -396,6 +431,15 @@ func (c *client) handleExec(s *session, req protocol.ExecStart, ptyIn *executor.
 	}
 	if res.DurationMS == 0 {
 		res.DurationMS = time.Since(start).Milliseconds()
+	}
+	if c.cfg.DataDir != "" {
+		_ = audit.Append(c.cfg.DataDir, audit.Entry{
+			Time:     start,
+			Source:   c.auditSource(),
+			Action:   req.Action,
+			Duration: res.DurationMS,
+			Result:   executor.ResultLabel(res, err),
+		})
 	}
 	_ = s.send(protocol.ExecExit{
 		Type:       "exec.exit",

@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"talon/internal/audit"
 	"talon/internal/executor"
 	"talon/internal/protocol"
 )
@@ -274,6 +275,14 @@ func (h *Hub) prepareExec(req *InvokeRequest, onChunk func(stream string, data [
 		}
 	}
 	if err := checkCapability(&snap, req.Action); err != nil {
+		if snap.ID == "local" && err.Code == "CAP_DISABLED" {
+			_ = audit.Append(h.DataDir, audit.Entry{
+				Time:   time.Now(),
+				Source: "local",
+				Action: req.Action,
+				Result: "denied: " + err.Message,
+			})
+		}
 		return nil, err
 	}
 	if req.enforceLease {
@@ -381,9 +390,29 @@ func (h *Hub) runLocalExec(ctx context.Context, run *ExecRun) {
 		defer run.input.Exit()
 	}
 
+	// The built-in local node runs in-process: load its node-side policy from
+	// the shared config.toml on every invocation so capability switches apply
+	// without restarting the hub.
+	policy := executor.PolicyForDataDir(h.DataDir, nil)
+	runCtx = executor.WithPolicy(runCtx, policy)
+
+	start := time.Now()
 	res, err := executor.Run(runCtx, run.Action, run.Params, func(ch executor.Chunk) {
 		run.pushData(ch.Stream, ch.Data)
 	})
+	duration := res.DurationMS
+	if duration <= 0 {
+		duration = time.Since(start).Milliseconds()
+	}
+	if h.DataDir != "" {
+		_ = audit.Append(h.DataDir, audit.Entry{
+			Time:     start,
+			Source:   "local",
+			Action:   run.Action,
+			Duration: duration,
+			Result:   executor.ResultLabel(res, err),
+		})
+	}
 	// If the producer finished before the handler could claim the run, record
 	// the cap violation as the run's failure instead of a successful exit.
 	if run.outputLimitError() != nil {

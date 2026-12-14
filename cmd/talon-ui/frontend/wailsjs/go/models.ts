@@ -1,3 +1,47 @@
+export namespace audit {
+	
+	export class Entry {
+	    // Go type: time
+	    time: any;
+	    source: string;
+	    action: string;
+	    duration_ms: number;
+	    result: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Entry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.time = this.convertValues(source["time"], null);
+	        this.source = source["source"];
+	        this.action = source["action"];
+	        this.duration_ms = source["duration_ms"];
+	        this.result = source["result"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
 export namespace executor {
 	
 	export class BrowserCheckResult {
@@ -152,7 +196,11 @@ export namespace ui {
 	export class Capability {
 	    name: string;
 	    description: string;
+	    label: string;
 	    platform: string;
+	    enabled: boolean;
+	    locked: boolean;
+	    disabledBy: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Capability(source);
@@ -162,7 +210,39 @@ export namespace ui {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.name = source["name"];
 	        this.description = source["description"];
+	        this.label = source["label"];
 	        this.platform = source["platform"];
+	        this.enabled = source["enabled"];
+	        this.locked = source["locked"];
+	        this.disabledBy = source["disabledBy"];
+	    }
+	}
+	export class CapabilityPolicy {
+	    ok: boolean;
+	    disabledCaps: string[];
+	    shellAllowlist: string[];
+	    shellDenylist: string[];
+	    fsAllowPaths: string[];
+	    execTimeoutSeconds: number;
+	    allowElevated: boolean;
+	    configPath: string;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CapabilityPolicy(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ok = source["ok"];
+	        this.disabledCaps = source["disabledCaps"];
+	        this.shellAllowlist = source["shellAllowlist"];
+	        this.shellDenylist = source["shellDenylist"];
+	        this.fsAllowPaths = source["fsAllowPaths"];
+	        this.execTimeoutSeconds = source["execTimeoutSeconds"];
+	        this.allowElevated = source["allowElevated"];
+	        this.configPath = source["configPath"];
+	        this.message = source["message"];
 	    }
 	}
 	export class Connection {

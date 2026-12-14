@@ -3,10 +3,10 @@
 		<view class="page-head">
 			<view class="page-head-text">
 				<text class="page-title">关于</text>
-				<text class="page-sub">版本、日志与更新</text>
+				<text class="page-sub">版本与更新</text>
 			</view>
 			<view class="btn btn-ghost" hover-class="btn-hover" @click="reloadAll">
-				<text class="btn-text">{{ loadingVersion || loadingLogs ? '读取中…' : '刷新' }}</text>
+				<text class="btn-text">{{ loadingVersion ? '读取中…' : '刷新' }}</text>
 			</view>
 		</view>
 
@@ -144,79 +144,6 @@
 			</view>
 		</view>
 
-		<view class="card">
-			<view class="card-head-row">
-				<view class="card-head-text">
-					<text class="card-title">日志</text>
-					<text class="card-sub">{{ logSummary }}</text>
-				</view>
-				<view class="log-actions">
-					<view :class="['btn', 'btn-ghost', logBusy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="exportLogs">
-						<text class="btn-text">{{ logBusy === 'export' ? '导出中…' : '导出' }}</text>
-					</view>
-					<view :class="['btn', 'btn-ghost', 'btn-gap', logBusy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="askClearLogs">
-						<text class="btn-text">清空</text>
-					</view>
-					<view :class="['btn', 'btn-ghost', 'btn-gap', loadingLogs ? 'btn-disabled' : '']" hover-class="btn-hover" @click="loadLogs">
-						<text class="btn-text">{{ loadingLogs ? '读取中…' : '刷新' }}</text>
-					</view>
-				</view>
-			</view>
-
-			<view v-if="logNotice" :class="['result', logNoticeOK ? 'result-ok' : 'result-error', 'mt-10']">
-				<text class="result-title">{{ logNoticeTitle }}</text>
-				<text class="result-msg">{{ logNotice }}</text>
-				<view v-if="exportPath" class="export-path-row" hover-class="btn-hover" @click="openExportsFolder">
-					<text class="export-path-label">打开所在文件夹</text>
-					<text class="export-path mono">{{ exportPath }}</text>
-				</view>
-			</view>
-
-			<view v-if="clearConfirm" class="result result-warn mt-10">
-				<text class="result-title">确认清空日志？</text>
-				<text class="result-msg">清空前会先把当前日志内容备份到 exports/ 目录；原日志文件会保留，只清空内容。此操作不会删除文件。</text>
-				<view class="btn-row">
-					<view class="btn" hover-class="btn-hover" @click="cancelClearLogs">
-						<text class="btn-text">取消</text>
-					</view>
-					<view :class="['btn', 'btn-danger', 'btn-gap', logBusy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="confirmClearLogs">
-						<text class="btn-text btn-text-danger">{{ logBusy === 'clear' ? '清空中…' : '确认清空' }}</text>
-					</view>
-				</view>
-			</view>
-
-			<view v-if="logs.file" class="kv">
-				<text class="label">文件</text>
-				<text class="value mono">{{ logs.file }}</text>
-			</view>
-			<view v-if="logs.path" class="kv">
-				<text class="label">路径</text>
-				<text class="value mono">{{ logs.path }}</text>
-			</view>
-			<view v-if="logs.file" class="kv">
-				<text class="label">大小</text>
-				<text class="value">{{ formatBytes(logs.size) }}</text>
-			</view>
-			<view v-if="logs.truncated" class="result result-warn mt-10">
-				<text class="result-msg">日志较长，后端只返回了最后 200 行；下方再截取最后 80 行显示。</text>
-			</view>
-			<view v-if="logs.message" class="result result-warn mt-10">
-				<text class="result-msg">{{ logs.message }}</text>
-			</view>
-
-			<scroll-view class="log-box" :scroll-y="true">
-				<view class="log-inner">
-					<view v-if="logLines.length === 0" class="log-empty">
-						<text class="log-empty-text">没有可显示的日志行</text>
-					</view>
-					<view v-for="(line, idx) in logLines" :key="idx" class="log-line">
-						<text class="log-text">{{ line }}</text>
-					</view>
-				</view>
-			</scroll-view>
-			<text class="tiny dim mt-6">显示最后 {{ logLines.length }} 行 / 后端返回 {{ logCount }} 行。</text>
-		</view>
-
 		<view v-if="showConfirm" class="modal-mask">
 			<view class="modal-card">
 				<text class="modal-title">确认执行更新？</text>
@@ -238,17 +165,13 @@
 </template>
 
 <script>
-	import { callHost, errorText, formatBytes, textOr } from '../lib/host'
+	import { callHost, errorText, textOr } from '../lib/host'
 
 	export default {
 		data() {
 			return {
 				version: {},
-				logs: {
-					lines: []
-				},
 				loadingVersion: true,
-				loadingLogs: true,
 				checking: false,
 				applying: false,
 				busy: false,
@@ -260,11 +183,6 @@
 					message: ''
 				},
 				showConfirm: false,
-				logBusy: '',
-				logNotice: '',
-				logNoticeOK: false,
-				exportPath: '',
-				clearConfirm: false,
 				error: ''
 			}
 		},
@@ -277,40 +195,20 @@
 			canApply() {
 				return !!(this.updateInfo && this.updateInfo.available) && !this.checking && !this.applying
 			},
-			logCount() {
-				return this.logs && Array.isArray(this.logs.lines) ? this.logs.lines.length : 0
-			},
-			logLines() {
-				const all = this.logs && Array.isArray(this.logs.lines) ? this.logs.lines : []
-				return all.length > 80 ? all.slice(all.length - 80) : all
-			},
-			logSummary() {
-				if (!this.logs || !this.logs.file) {
-					return '还没有读取到日志文件'
-				}
-				return this.logs.file + ' · ' + formatBytes(this.logs.size || 0)
-			},
 			confirmText() {
 				const latest = this.updateInfo && this.updateInfo.latest ? this.updateInfo.latest : '新版本'
 				return '准备更新到 ' + latest + '。确认后会立即下载并替换当前 talon.exe。'
-			},
-			logNoticeTitle() {
-				return this.logNoticeOK ? '日志操作完成' : '日志操作失败'
 			}
 		},
 		mounted() {
 			this.reloadAll()
 		},
 		methods: {
-			formatBytes(n) {
-				return formatBytes(n)
-			},
 			val(value) {
 				return textOr(value, '—')
 			},
 			reloadAll() {
 				this.loadVersion()
-				this.loadLogs()
 			},
 			async loadVersion() {
 				this.loadingVersion = true
@@ -323,108 +221,11 @@
 					this.loadingVersion = false
 				}
 			},
-			async loadLogs() {
-				this.loadingLogs = true
-				try {
-					const l = await callHost('GetLogs')
-					const data = l || {}
-					if (!Array.isArray(data.lines)) {
-						data.lines = []
-					}
-					this.logs = data
-				} catch (e) {
-					this.error = errorText(e)
-				} finally {
-					this.loadingLogs = false
-				}
-			},
 			clearAction() {
 				this.actionResult = {
 					tone: '',
 					title: '',
 					message: ''
-				}
-			},
-			clearLogNotice() {
-				this.logNotice = ''
-				this.logNoticeOK = false
-				this.exportPath = ''
-			},
-			async exportLogs() {
-				if (this.logBusy) {
-					return
-				}
-				this.logBusy = 'export'
-				this.clearLogNotice()
-				this.error = ''
-				try {
-					const r = await callHost('ExportLogs')
-					if (r && r.ok) {
-						this.logNoticeOK = true
-						this.logNotice = (r && r.message) || ('已导出到 ' + (r.path || ''))
-						this.exportPath = r.path || ''
-					} else {
-						this.logNoticeOK = false
-						this.logNotice = (r && r.message) || '后端没有返回导出结果。'
-					}
-				} catch (e) {
-					this.logNoticeOK = false
-					this.logNotice = errorText(e)
-				} finally {
-					this.logBusy = ''
-				}
-			},
-			askClearLogs() {
-				if (this.logBusy) {
-					return
-				}
-				this.clearLogNotice()
-				this.clearConfirm = true
-			},
-			cancelClearLogs() {
-				this.clearConfirm = false
-			},
-			async confirmClearLogs() {
-				if (this.logBusy) {
-					return
-				}
-				this.logBusy = 'clear'
-				this.clearLogNotice()
-				this.error = ''
-				try {
-					const r = await callHost('ClearLogs')
-					if (r && r.ok) {
-						this.logNoticeOK = true
-						this.logNotice = (r && r.message) || '日志已清空。'
-						await this.loadLogs()
-					} else {
-						this.logNoticeOK = false
-						this.logNotice = (r && r.message) || '后端没有返回清空结果。'
-					}
-				} catch (e) {
-					this.logNoticeOK = false
-					this.logNotice = errorText(e)
-				} finally {
-					this.clearConfirm = false
-					this.logBusy = ''
-				}
-			},
-			async openExportsFolder() {
-				if (this.logBusy) {
-					return
-				}
-				this.logBusy = 'folder'
-				try {
-					const r = await callHost('OpenExportsFolder')
-					if (!r || !r.ok) {
-						this.logNoticeOK = false
-						this.logNotice = (r && r.message) || '无法打开导出目录。'
-					}
-				} catch (e) {
-					this.logNoticeOK = false
-					this.logNotice = errorText(e)
-				} finally {
-					this.logBusy = ''
 				}
 			},
 			setAction(ok, title, message) {

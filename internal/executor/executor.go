@@ -41,11 +41,27 @@ type ShellParams struct {
 	TimeoutMS int64             `json:"timeout_ms"`
 	Pty       bool              `json:"pty"`
 	Detach    bool              `json:"detach"`
+	// Elevated requests an elevated execution context. It is only accepted
+	// when the node policy sets allow_elevated = true; the policy layer
+	// rejects it otherwise (the node does not silently downgrade).
+	Elevated bool `json:"elevated"`
 }
 
-// Caps lists the capabilities this build implements.
-func Caps() []string {
+// ImplementedCaps lists every capability this build implements, ignoring any
+// local disable policy. It backs the capability settings page, which must show
+// disabled capabilities so they can be re-enabled.
+func ImplementedCaps() []string {
 	return composeCaps(runtime.GOOS, linuxDesktopAvailable(), linuxNotifyAvailable())
+}
+
+// Caps lists the capabilities this build advertises. Capabilities disabled by
+// the active local policy are omitted: they do not participate in negotiation.
+func Caps() []string {
+	caps := ImplementedCaps()
+	if p := ActivePolicy(); p != nil {
+		return p.FilterCaps(caps)
+	}
+	return caps
 }
 
 // composeCaps is the platform-independent capability policy. Keeping it a pure
@@ -123,6 +139,20 @@ func runJSON(fn func(json.RawMessage) (any, error), raw json.RawMessage, sink fu
 // with writerSet; the other capabilities call it once), but different Runs may
 // call their sinks concurrently.
 func Run(ctx context.Context, action string, raw json.RawMessage, sink func(Chunk)) (Result, error) {
+	// Capability policy is enforced before dispatch for every implementation.
+	// A per-call policy in ctx wins; otherwise the process-wide one installed
+	// from config.toml (SetPolicy) applies.
+	policy := policyFromContext(ctx)
+	if policy == nil {
+		policy = ActivePolicy()
+	}
+	if policy != nil {
+		ctx = WithPolicy(ctx, policy)
+		if err := policy.Check(action, decodeParamsMap(raw)); err != nil {
+			writeExecutorError(sink, err)
+			return Result{ExitCode: 1}, err
+		}
+	}
 	switch action {
 	case "sys.info":
 		start := time.Now()
@@ -209,8 +239,11 @@ func shellExec(ctx context.Context, raw json.RawMessage, sink func(Chunk)) (Resu
 	if timeout <= 0 {
 		timeout = 30_000
 	}
-	if timeout > 0 {
-		runCtx, cancel = context.WithTimeout(ctx, time.Duration(timeout)*time.Millisecond)
+	// The node-side exec_timeout_seconds policy caps whichever timeout the
+	// caller requested (or the 30 s default) and always wins when smaller.
+	effective := policyTimeout(ctx, time.Duration(timeout)*time.Millisecond, 30*time.Second)
+	if effective > 0 {
+		runCtx, cancel = context.WithTimeout(ctx, effective)
 	}
 	defer cancel()
 

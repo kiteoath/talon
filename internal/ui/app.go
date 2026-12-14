@@ -8,6 +8,7 @@ package ui
 
 import (
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,6 +28,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"talon/internal/audit"
 	"talon/internal/config"
 	"talon/internal/executor"
 	"talon/internal/protocol"
@@ -105,15 +107,16 @@ type Overview struct {
 }
 
 type nodeRecord struct {
-	ID       string   `json:"id"`
-	Name     string   `json:"name"`
-	Platform string   `json:"platform"`
-	Online   bool     `json:"online"`
-	Status   string   `json:"status"`
-	Approved bool     `json:"approved"`
-	LastSeen int64    `json:"last_seen"`
-	Caps     []string `json:"caps"`
-	Builtin  bool     `json:"builtin"`
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	Platform     string   `json:"platform"`
+	Online       bool     `json:"online"`
+	Status       string   `json:"status"`
+	Approved     bool     `json:"approved"`
+	LastSeen     int64    `json:"last_seen"`
+	Caps         []string `json:"caps"`
+	DisabledCaps []string `json:"disabled_caps"`
+	Builtin      bool     `json:"builtin"`
 }
 
 type healthRecord struct {
@@ -671,26 +674,64 @@ func resolveTokenValue(input, existing string) (string, bool) {
 
 // ------------------------------------------------------------------ capabilities
 
-// Capability is one read-only capability row.
+// Capability is one editable capability row.
 type Capability struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
+	Label       string `json:"label"`
 	Platform    string `json:"platform"`
+	Enabled     bool   `json:"enabled"`
+	Locked      bool   `json:"locked"`
+	DisabledBy  string `json:"disabledBy"` // "" | "local" | "hub" | "both"
 }
 
 var capDescriptions = map[string]string{
 	"sys.info":        "采集 CPU、内存、磁盘、网卡和进程 Top 等系统信息。",
-	"shell.exec":      "在本机执行 PowerShell 命令，并回传 stdout / stderr。",
+	"shell.exec":      "在本机执行 PowerShell / shell 命令，并回传 stdout / stderr。",
 	"fs.list":         "列出指定目录下的文件与子目录。",
 	"fs.read":         "读取指定文件的原始内容。",
 	"fs.write":        "写入、创建或覆盖文件（高危，请只在可信 Hub 上使用）。",
+	"process.manage":  "后台进程托管：启动、查询日志和结束进程。",
+	"browser.cdp":     "通过 CDP 控制本机浏览器会话。",
 	"screen.snapshot": "截取当前桌面并返回 PNG（需要可用的桌面会话）。",
 	"computer.act":    "注入鼠标点击、键盘输入、滚轮和拖拽（需要未锁屏的交互桌面）。",
+	"notify":          "在本机弹出系统通知。",
 }
 
-// GetCapabilities reports exactly what executor.Caps() implements.
+var capLabels = map[string]string{
+	"sys.info":        "基础信息",
+	"shell.exec":      "执行命令",
+	"fs.list":         "列出目录",
+	"fs.read":         "读取文件",
+	"fs.write":        "写入文件",
+	"process.manage":  "后台进程",
+	"browser.cdp":     "浏览器控制",
+	"screen.snapshot": "屏幕截图",
+	"computer.act":    "桌面操作",
+	"notify":          "系统通知",
+}
+
+// GetCapabilities reports all capabilities this build implements, including
+// locally or Hub-disabled ones so the settings page can offer switches for
+// them. Enabled is false when either side disables the capability (union).
 func (c *Core) GetCapabilities() []Capability {
-	caps := executor.Caps()
+	values, _ := config.Load(c.DataDir)
+	localDisabled := make(map[string]bool)
+	for _, name := range values.DisabledCaps {
+		localDisabled[strings.ToLower(strings.TrimSpace(name))] = true
+	}
+	hubList := c.localHubDisabledCaps(values)
+	hubDisabled := make(map[string]bool)
+	for _, name := range hubList {
+		hubDisabled[strings.ToLower(strings.TrimSpace(name))] = true
+	}
+	merged := config.MergeDisabledCaps(values.DisabledCaps, hubList)
+	mergedSet := make(map[string]bool, len(merged))
+	for _, name := range merged {
+		mergedSet[name] = true
+	}
+
+	caps := executor.ImplementedCaps()
 	sort.Strings(caps)
 	out := make([]Capability, 0, len(caps))
 	for _, name := range caps {
@@ -698,12 +739,242 @@ func (c *Core) GetCapabilities() []Capability {
 		if !ok {
 			desc = "本构建实现了该能力。"
 		}
+		label, ok := capLabels[name]
+		if !ok {
+			label = name
+		}
 		platform := "通用"
 		if strings.HasPrefix(name, "screen.") || name == "computer.act" {
 			platform = "Windows"
 		}
-		out = append(out, Capability{Name: name, Description: desc, Platform: platform})
+		locked := name == config.ProtectedCapSysInfo
+		enabled := !mergedSet[name]
+		disabledBy := ""
+		if locked {
+			enabled = true
+		} else {
+			local := localDisabled[name]
+			hub := hubDisabled[name]
+			switch {
+			case local && hub:
+				disabledBy = "both"
+			case local:
+				disabledBy = "local"
+			case hub:
+				disabledBy = "hub"
+			}
+		}
+		out = append(out, Capability{
+			Name:        name,
+			Description: desc,
+			Label:       label,
+			Platform:    platform,
+			Enabled:     enabled,
+			Locked:      locked,
+			DisabledBy:  disabledBy,
+		})
 	}
+	return out
+}
+
+// localHubDisabledCaps fetches the Hub's NodeRecord.DisabledCaps for this node
+// when the configured Hub runs on this machine. Remote management APIs are not
+// reachable from a remote node, so the local policy remains the node-side
+// source of truth there (the Hub still enforces its own deny list on /invoke).
+func (c *Core) localHubDisabledCaps(values config.Values) []string {
+	if !isLocalHubURL(values.Hub) {
+		return nil
+	}
+	token := strings.TrimSpace(values.NodeToken)
+	if token == "" {
+		token = strings.TrimSpace(values.Token)
+	}
+	if token == "" {
+		return nil
+	}
+	nodes, err := c.fetchNodes(token)
+	if err != nil {
+		return nil
+	}
+	name := strings.TrimSpace(values.Name)
+	if name == "" {
+		name, _ = os.Hostname()
+	}
+	rec, ok := matchNode(nodes, name, values.NodeID)
+	if !ok {
+		return nil
+	}
+	return rec.DisabledCaps
+}
+
+// CapabilityPolicy is the editable node-side capability configuration.
+type CapabilityPolicy struct {
+	OK                 bool     `json:"ok"`
+	DisabledCaps       []string `json:"disabledCaps"`
+	ShellAllowlist     []string `json:"shellAllowlist"`
+	ShellDenylist      []string `json:"shellDenylist"`
+	FsAllowPaths       []string `json:"fsAllowPaths"`
+	ExecTimeoutSeconds int      `json:"execTimeoutSeconds"`
+	AllowElevated      bool     `json:"allowElevated"`
+	ConfigPath         string   `json:"configPath"`
+	Message            string   `json:"message"`
+}
+
+func capabilityPolicyFromValues(dataDir string, values config.Values) CapabilityPolicy {
+	return CapabilityPolicy{
+		OK:                 true,
+		DisabledCaps:       nonNilStrings(values.DisabledCaps),
+		ShellAllowlist:     nonNilStrings(values.ShellAllowlist),
+		ShellDenylist:      nonNilStrings(values.ShellDenylist),
+		FsAllowPaths:       nonNilStrings(values.FsAllowPaths),
+		ExecTimeoutSeconds: values.ExecTimeoutSeconds,
+		AllowElevated:      values.AllowElevated,
+		ConfigPath:         config.Path(dataDir),
+	}
+}
+
+func nonNilStrings(list []string) []string {
+	if list == nil {
+		return []string{}
+	}
+	return append([]string{}, list...)
+}
+
+func trimmedList(list []string) []string {
+	out := make([]string, 0, len(list))
+	for _, raw := range list {
+		value := strings.TrimSpace(raw)
+		if value == "" {
+			continue
+		}
+		out = append(out, value)
+	}
+	return out
+}
+
+// GetCapabilityPolicy returns the local policy currently stored in config.toml.
+func (c *Core) GetCapabilityPolicy() CapabilityPolicy {
+	values, err := config.Load(c.DataDir)
+	out := capabilityPolicyFromValues(c.DataDir, values)
+	if err != nil {
+		out.OK = false
+		out.Message = "读取 config.toml 失败：" + err.Error()
+	}
+	return out
+}
+
+// SetCapabilityEnabled writes disabled_caps immediately. sys.info is locked on
+// and ignores disable requests.
+func (c *Core) SetCapabilityEnabled(name string, enabled bool) CapabilityPolicy {
+	name = strings.ToLower(strings.TrimSpace(name))
+	if name == config.ProtectedCapSysInfo {
+		out := c.GetCapabilityPolicy()
+		out.Message = "sys.info 是诊断能力，永远开启，不能被禁用。"
+		return out
+	}
+	if name == "" {
+		out := c.GetCapabilityPolicy()
+		out.OK = false
+		out.Message = "能力名不能为空。"
+		return out
+	}
+	values, err := config.Load(c.DataDir)
+	if err != nil {
+		out := capabilityPolicyFromValues(c.DataDir, values)
+		out.OK = false
+		out.Message = "读取 config.toml 失败：" + err.Error()
+		return out
+	}
+	next := make([]string, 0, len(values.DisabledCaps)+1)
+	for _, existing := range values.DisabledCaps {
+		if existing != name {
+			next = append(next, existing)
+		}
+	}
+	if !enabled {
+		next = append(next, name)
+	}
+	values.DisabledCaps = config.MergeDisabledCaps(next, nil)
+	if err := config.SavePolicy(c.DataDir, values); err != nil {
+		out := capabilityPolicyFromValues(c.DataDir, values)
+		out.OK = false
+		out.Message = "写入 config.toml 失败：" + err.Error()
+		return out
+	}
+	out := c.GetCapabilityPolicy()
+	if enabled {
+		out.Message = "已开启能力 " + name + "；下一次调用立即生效（无需重启节点）。"
+	} else {
+		out.Message = "已禁用能力 " + name + "；下一次调用立即生效（无需重启节点）。"
+	}
+	return out
+}
+
+// SaveShellPolicy writes shell_allowlist / shell_denylist immediately.
+func (c *Core) SaveShellPolicy(allowlist, denylist []string) CapabilityPolicy {
+	values, err := config.Load(c.DataDir)
+	if err != nil {
+		out := capabilityPolicyFromValues(c.DataDir, values)
+		out.OK = false
+		out.Message = "读取 config.toml 失败：" + err.Error()
+		return out
+	}
+	values.ShellAllowlist = trimmedList(allowlist)
+	values.ShellDenylist = trimmedList(denylist)
+	if err := config.SavePolicy(c.DataDir, values); err != nil {
+		out := capabilityPolicyFromValues(c.DataDir, values)
+		out.OK = false
+		out.Message = "写入 config.toml 失败：" + err.Error()
+		return out
+	}
+	out := c.GetCapabilityPolicy()
+	out.Message = "已保存 shell.exec 命令白名单/黑名单；下一次调用立即生效。"
+	return out
+}
+
+// SaveFsAllowPaths writes fs_allow_paths immediately.
+func (c *Core) SaveFsAllowPaths(paths []string) CapabilityPolicy {
+	values, err := config.Load(c.DataDir)
+	if err != nil {
+		out := capabilityPolicyFromValues(c.DataDir, values)
+		out.OK = false
+		out.Message = "读取 config.toml 失败：" + err.Error()
+		return out
+	}
+	values.FsAllowPaths = trimmedList(paths)
+	if err := config.SavePolicy(c.DataDir, values); err != nil {
+		out := capabilityPolicyFromValues(c.DataDir, values)
+		out.OK = false
+		out.Message = "写入 config.toml 失败：" + err.Error()
+		return out
+	}
+	out := c.GetCapabilityPolicy()
+	out.Message = "已保存 fs.* 允许路径；下一次调用立即生效。"
+	return out
+}
+
+// SaveExecPolicy writes exec_timeout_seconds and allow_elevated immediately.
+func (c *Core) SaveExecPolicy(timeoutSeconds int, allowElevated bool) CapabilityPolicy {
+	if timeoutSeconds < 0 {
+		timeoutSeconds = 0
+	}
+	values, err := config.Load(c.DataDir)
+	if err != nil {
+		out := capabilityPolicyFromValues(c.DataDir, values)
+		out.OK = false
+		out.Message = "读取 config.toml 失败：" + err.Error()
+		return out
+	}
+	values.ExecTimeoutSeconds = timeoutSeconds
+	values.AllowElevated = allowElevated
+	if err := config.SavePolicy(c.DataDir, values); err != nil {
+		out := capabilityPolicyFromValues(c.DataDir, values)
+		out.OK = false
+		out.Message = "写入 config.toml 失败：" + err.Error()
+		return out
+	}
+	out := c.GetCapabilityPolicy()
+	out.Message = "已保存执行策略；下一次调用立即生效。"
 	return out
 }
 
@@ -1044,6 +1315,75 @@ func (c *Core) OpenExportsFolder() ActionResult {
 		return ActionResult{Message: err.Error()}
 	}
 	return ActionResult{OK: true, Message: "已打开导出目录。"}
+}
+
+// ------------------------------------------------------------------ audit
+
+// GetAuditLog returns the newest node-local audit entries, newest first. The
+// page requests at most 200; larger limits are clamped to keep the JSON payload
+// bounded.
+func (c *Core) GetAuditLog(limit int) []audit.Entry {
+	if limit <= 0 {
+		limit = 200
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	entries, err := audit.Recent(c.DataDir, limit)
+	if err != nil || entries == nil {
+		return []audit.Entry{}
+	}
+	return entries
+}
+
+// ExportAuditCSV writes the retained node-local audit trail to
+// <data-dir>/exports/audit-YYYYMMDD-HHMMSS.csv with the documented columns.
+func (c *Core) ExportAuditCSV() ExportResult {
+	entries, err := audit.Recent(c.DataDir, 0)
+	if err != nil {
+		return ExportResult{Message: "读取审计记录失败：" + err.Error()}
+	}
+	if len(entries) == 0 {
+		return ExportResult{Message: "还没有可导出的审计记录（" + audit.Dir(c.DataDir) + "）。"}
+	}
+	dir := filepath.Join(c.DataDir, "exports")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return ExportResult{Message: "创建导出目录失败：" + err.Error()}
+	}
+	base := "audit-" + time.Now().Format("20060102-150405")
+	dst := uniqueFilePath(dir, base, ".csv")
+	f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return ExportResult{Message: "创建审计 CSV 失败：" + err.Error()}
+	}
+	w := csv.NewWriter(f)
+	writeErr := w.Write([]string{"时间", "来源", "动作", "耗时(ms)", "结果"})
+	if writeErr == nil {
+		for _, e := range entries {
+			if err := w.Write([]string{
+				e.Time.Local().Format("2006-01-02 15:04:05"),
+				e.Source,
+				e.Action,
+				strconv.FormatInt(e.Duration, 10),
+				e.Result,
+			}); err != nil {
+				writeErr = err
+				break
+			}
+		}
+	}
+	w.Flush()
+	if writeErr == nil {
+		writeErr = w.Error()
+	}
+	if closeErr := f.Close(); writeErr == nil {
+		writeErr = closeErr
+	}
+	if writeErr != nil {
+		_ = os.Remove(dst)
+		return ExportResult{Message: "写入审计 CSV 失败：" + writeErr.Error()}
+	}
+	return ExportResult{OK: true, Path: dst, Message: "已导出到 " + dst}
 }
 
 // uniqueFilePath returns dir/base+ext, appending -2, -3… when a file from the

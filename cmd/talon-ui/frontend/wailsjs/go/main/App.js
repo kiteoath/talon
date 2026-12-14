@@ -30,6 +30,10 @@ export function EnsureBrowserRuntime(arg1) {
   return window['go']['main']['App']['EnsureBrowserRuntime'](arg1);
 }
 
+export function ExportAuditCSV() {
+  return window['go']['main']['App']['ExportAuditCSV']();
+}
+
 export function ExportLogs() {
   return window['go']['main']['App']['ExportLogs']();
 }
@@ -38,12 +42,20 @@ export function GetAudit(arg1, arg2, arg3) {
   return window['go']['main']['App']['GetAudit'](arg1, arg2, arg3);
 }
 
+export function GetAuditLog(arg1) {
+  return window['go']['main']['App']['GetAuditLog'](arg1);
+}
+
 export function GetBrowserSettings() {
   return window['go']['main']['App']['GetBrowserSettings']();
 }
 
 export function GetCapabilities() {
   return window['go']['main']['App']['GetCapabilities']();
+}
+
+export function GetCapabilityPolicy() {
+  return window['go']['main']['App']['GetCapabilityPolicy']();
 }
 
 export function GetConnection() {
@@ -138,8 +150,20 @@ export function SaveConnection(arg1, arg2, arg3) {
   return window['go']['main']['App']['SaveConnection'](arg1, arg2, arg3);
 }
 
+export function SaveExecPolicy(arg1, arg2) {
+  return window['go']['main']['App']['SaveExecPolicy'](arg1, arg2);
+}
+
+export function SaveFsAllowPaths(arg1) {
+  return window['go']['main']['App']['SaveFsAllowPaths'](arg1);
+}
+
 export function SaveHubConfig(arg1) {
   return window['go']['main']['App']['SaveHubConfig'](arg1);
+}
+
+export function SaveShellPolicy(arg1, arg2) {
+  return window['go']['main']['App']['SaveShellPolicy'](arg1, arg2);
 }
 
 export function SaveUpdateMirror(arg1) {
@@ -148,6 +172,10 @@ export function SaveUpdateMirror(arg1) {
 
 export function SetAutostart(arg1) {
   return window['go']['main']['App']['SetAutostart'](arg1);
+}
+
+export function SetCapabilityEnabled(arg1, arg2) {
+  return window['go']['main']['App']['SetCapabilityEnabled'](arg1, arg2);
 }
 
 export function SetCuaAutostart(arg1) {

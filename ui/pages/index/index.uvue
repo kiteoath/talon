@@ -74,6 +74,7 @@
 						<PageConnection v-else-if="activePage === 'connection'" :draft="connectionDraft" :reload-token="connectionReloadToken" :save-token="connectionSaveToken" @draft-change="onConnectionDraft" @draft-clear="onConnectionDraftClear" @saved="onConnectionSaved" />
 						<PageCapabilities v-else-if="activePage === 'capabilities'" />
 						<PageStartup v-else-if="activePage === 'startup'" />
+						<PageLogs v-else-if="activePage === 'logs'" />
 						<PageAbout v-else-if="activePage === 'about'" />
 						<PagePlugins v-else-if="activePage === 'plugins'" />
 						<PageHubOverview v-else-if="activePage === 'hub-overview'" />
@@ -95,6 +96,7 @@
 	import PageConnection from '../../components/PageConnection.uvue'
 	import PageCapabilities from '../../components/PageCapabilities.uvue'
 	import PageStartup from '../../components/PageStartup.uvue'
+	import PageLogs from '../../components/PageLogs.uvue'
 	import PageAbout from '../../components/PageAbout.uvue'
 	import PagePlugins from '../../components/PagePlugins.uvue'
 	import PageHubOverview from '../../components/PageHubOverview.uvue'
@@ -109,6 +111,7 @@
 			PageConnection,
 			PageCapabilities,
 			PageStartup,
+			PageLogs,
 			PageAbout,
 			PagePlugins,
 			PageHubOverview,
@@ -161,6 +164,7 @@
 					{ key: 'connection', label: '连接' },
 					{ key: 'capabilities', label: '能力' },
 					{ key: 'startup', label: '启动' },
+					{ key: 'logs', label: '日志与审计' },
 					{ key: 'about', label: '关于' },
 					{ key: 'plugins', label: '插件' }
 				]

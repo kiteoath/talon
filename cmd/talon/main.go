@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"talon/internal/audit"
 	"talon/internal/config"
 	"talon/internal/executor"
 	"talon/internal/hub"
@@ -198,6 +199,8 @@ func runHub(args []string) int {
 
 	ctx, cancel := signalContext()
 	defer cancel()
+	audit.StartPruner(ctx, *dataDir, audit.RetentionDays)
+	executor.SetPolicy(executor.PolicyFromValues(values, nil))
 
 	store := tray.NewStore(tray.View{
 		Kind:         tray.Hub,
@@ -290,6 +293,7 @@ func runNode(args []string) int {
 	// browser.cdp launch/ensure resolve their defaults from this process-level
 	// injection; executor never reads config.toml itself.
 	applyNodeBrowserSettings(values, *dataDir)
+	applyNodePolicy(values)
 	if !set["hub"] && values.Hub != "" {
 		*hubURL = values.Hub
 	}
@@ -341,6 +345,7 @@ func runNode(args []string) int {
 
 	ctx, cancel := nodeSignalContext()
 	defer cancel()
+	audit.StartPruner(ctx, *dataDir, audit.RetentionDays)
 
 	_, uiErr := findUIBinary()
 	initialState := tray.Connecting
@@ -377,6 +382,7 @@ func runNode(args []string) int {
 				hub, nodeToken, nodeName = next.Hub, next.Token, next.Name
 				values = next.Values
 				applyNodeBrowserSettings(values, *dataDir)
+				applyNodePolicy(values)
 				configured = true
 				store.Update(func(v *tray.View) {
 					v.State = tray.Connecting
@@ -467,6 +473,7 @@ func runNode(args []string) int {
 			hub, nodeToken, nodeName = next.Hub, next.Token, next.Name
 			values = next.Values
 			applyNodeBrowserSettings(values, *dataDir)
+			applyNodePolicy(values)
 			store.Update(func(v *tray.View) {
 				v.State = tray.Connecting
 				v.HubURL = hub

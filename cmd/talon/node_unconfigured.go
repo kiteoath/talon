@@ -170,6 +170,14 @@ func applyNodeBrowserSettings(values config.Values, dataDir string) {
 	executor.SetBrowserProxy(values.BrowserProxy)
 }
 
+// applyNodePolicy installs the local capability policy into the process-wide
+// executor so executor.Caps() omits disabled capabilities in the hello frame.
+// Node invocations reload it on every call as well, so live capability
+// switches apply on the next invocation without a restart.
+func applyNodePolicy(values config.Values) {
+	executor.SetPolicy(executor.PolicyFromValues(values, nil))
+}
+
 // watchNodeConfigChanges surfaces hub/token edits made after the node started
 // connecting. Live reconnection is deliberately out of scope for this change;
 // instead of silently keeping the old endpoint, the node logs that a restart is

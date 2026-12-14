@@ -17,8 +17,11 @@ func shellExecPTY(ctx context.Context, p ShellParams, sink func(Chunk)) (Result,
 
 	runCtx := ctx
 	cancel := func() {}
-	if p.TimeoutMS > 0 {
-		runCtx, cancel = context.WithTimeout(ctx, time.Duration(p.TimeoutMS)*time.Millisecond)
+	// PTY calls default to no timeout, but exec_timeout_seconds is an upper
+	// bound and still applies when configured.
+	timeout := policyTimeout(ctx, time.Duration(p.TimeoutMS)*time.Millisecond, 0)
+	if timeout > 0 {
+		runCtx, cancel = context.WithTimeout(ctx, timeout)
 	}
 	defer cancel()
 

@@ -6,6 +6,7 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"talon/internal/audit"
 	"talon/internal/config"
 	"talon/internal/executor"
 	"talon/internal/ui"
@@ -118,6 +119,24 @@ func (a *App) PairWithCode(hub, code, name string) ui.PairResult {
 
 func (a *App) GetCapabilities() []ui.Capability { return a.core.GetCapabilities() }
 
+func (a *App) GetCapabilityPolicy() ui.CapabilityPolicy { return a.core.GetCapabilityPolicy() }
+
+func (a *App) SetCapabilityEnabled(name string, enabled bool) ui.CapabilityPolicy {
+	return a.core.SetCapabilityEnabled(name, enabled)
+}
+
+func (a *App) SaveShellPolicy(allowlist, denylist []string) ui.CapabilityPolicy {
+	return a.core.SaveShellPolicy(allowlist, denylist)
+}
+
+func (a *App) SaveFsAllowPaths(paths []string) ui.CapabilityPolicy {
+	return a.core.SaveFsAllowPaths(paths)
+}
+
+func (a *App) SaveExecPolicy(timeoutSeconds int, allowElevated bool) ui.CapabilityPolicy {
+	return a.core.SaveExecPolicy(timeoutSeconds, allowElevated)
+}
+
 func (a *App) GetStartup() ui.StartupInfo { return a.core.GetStartup() }
 
 func (a *App) SetAutostart(enabled bool) ui.StartupInfo {
@@ -149,6 +168,10 @@ func (a *App) ExportLogs() ui.ExportResult { return a.core.ExportLogs() }
 func (a *App) ClearLogs() ui.ActionResult { return a.core.ClearLogs() }
 
 func (a *App) OpenExportsFolder() ui.ActionResult { return a.core.OpenExportsFolder() }
+
+func (a *App) GetAuditLog(limit int) []audit.Entry { return a.core.GetAuditLog(limit) }
+
+func (a *App) ExportAuditCSV() ui.ExportResult { return a.core.ExportAuditCSV() }
 
 func (a *App) OpenDataFolder() ui.ActionResult { return a.core.OpenDataFolder() }
 

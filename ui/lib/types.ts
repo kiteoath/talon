@@ -52,7 +52,31 @@ export interface PairResult {
 export interface Capability {
 	name: string
 	description: string
+	label: string
 	platform: string
+	enabled: boolean
+	locked: boolean
+	disabledBy?: '' | 'local' | 'hub' | 'both'
+}
+
+export interface CapabilityPolicy {
+	ok: boolean
+	disabledCaps: string[]
+	shellAllowlist: string[]
+	shellDenylist: string[]
+	fsAllowPaths: string[]
+	execTimeoutSeconds: number
+	allowElevated: boolean
+	configPath: string
+	message: string
+}
+
+export interface AuditEntry {
+	time: string
+	source: string
+	action: string
+	duration_ms: number
+	result: string
 }
 
 export interface StartupInfo {
@@ -126,4 +150,4 @@ export interface UpdateResult {
 	nodeRestarted: boolean
 }
 
-export type PageKey = 'overview' | 'connection' | 'capabilities' | 'startup' | 'about' | 'plugins'
+export type PageKey = 'overview' | 'connection' | 'capabilities' | 'startup' | 'logs' | 'about' | 'plugins'

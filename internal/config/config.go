@@ -7,11 +7,17 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 )
+
+// ProtectedCapSysInfo can never be disabled: it is the diagnostic capability
+// operators need when everything else is turned off.
+const ProtectedCapSysInfo = "sys.info"
 
 // Values is the union of the keys Talon understands. Hub files always use
 // NodeToken; node files use Hub, Token and Name. PairCode is a transient
@@ -76,6 +82,22 @@ type Values struct {
 	// default) or "atomgit". Unknown values are not an error; callers use
 	// NormalizeUpdateMirror and `talon doctor` explains the fallback.
 	UpdateMirror string
+
+	// DisabledCaps is the local capability deny-list, e.g.
+	// ["computer.act", "shell.exec"]. Sys.info is always ignored here: the
+	// diagnostic capability can never be disabled.
+	DisabledCaps []string `toml:"disabled_caps"`
+	// ShellAllowlist / ShellDenylist restrict shell.exec commands by prefix.
+	// Both empty means unrestricted; when both are set the denylist wins.
+	ShellAllowlist []string `toml:"shell_allowlist"`
+	ShellDenylist  []string `toml:"shell_denylist"`
+	// FsAllowPaths restricts fs.read/fs.write/fs.list to these path prefixes.
+	// Empty means unrestricted.
+	FsAllowPaths []string `toml:"fs_allow_paths"`
+	// ExecTimeoutSeconds caps one shell.exec invocation; 0 uses the default.
+	ExecTimeoutSeconds int `toml:"exec_timeout_seconds"`
+	// AllowElevated permits shell.exec in an elevated context (default false).
+	AllowElevated bool `toml:"allow_elevated"`
 }
 
 // Path returns <data-dir>/config.toml.
@@ -156,9 +178,78 @@ func Load(dataDir string) (Values, error) {
 			v.CUADriverPath = strings.TrimSpace(val)
 		case "update_mirror":
 			v.UpdateMirror = strings.TrimSpace(val)
+		case "disabled_caps":
+			v.DisabledCaps, _ = normalizeDisabledCaps(parseList(raw), true)
+		case "shell_allowlist":
+			v.ShellAllowlist = trimStringList(parseList(raw), false)
+		case "shell_denylist":
+			v.ShellDenylist = trimStringList(parseList(raw), false)
+		case "fs_allow_paths":
+			v.FsAllowPaths = trimStringList(parseList(raw), true)
+		case "exec_timeout_seconds":
+			if n, err := strconv.Atoi(strings.TrimSpace(val)); err == nil && n > 0 {
+				v.ExecTimeoutSeconds = n
+			}
+		case "allow_elevated":
+			v.AllowElevated = strings.EqualFold(strings.TrimSpace(val), "true")
 		}
 	}
 	return v, nil
+}
+
+// normalizeDisabledCaps trims, lowercases, de-duplicates and sorts a
+// disabled_caps list. sys.info is always removed; when warn is true a warning
+// is logged because the operator's configuration was ignored.
+func normalizeDisabledCaps(list []string, warn bool) ([]string, bool) {
+	seen := make(map[string]bool, len(list))
+	out := make([]string, 0, len(list))
+	ignored := false
+	for _, raw := range list {
+		name := strings.ToLower(strings.TrimSpace(raw))
+		if name == "" {
+			continue
+		}
+		if name == ProtectedCapSysInfo {
+			ignored = true
+			continue
+		}
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	if ignored && warn {
+		log.Printf("talon config: ignoring protected capability %q in disabled_caps; it can never be disabled", ProtectedCapSysInfo)
+	}
+	return out, ignored
+}
+
+func trimStringList(list []string, trimSpace bool) []string {
+	out := make([]string, 0, len(list))
+	for _, raw := range list {
+		value := raw
+		if trimSpace || strings.TrimSpace(value) == "" {
+			value = strings.TrimSpace(value)
+		}
+		if strings.TrimSpace(value) == "" {
+			continue
+		}
+		out = append(out, value)
+	}
+	return out
+}
+
+// MergeDisabledCaps returns the union of the node's local disabled list and a
+// Hub-provided list. Either side disabling a capability wins; sys.info is
+// never disabled. The result is sorted and safe to use in error-free callers.
+func MergeDisabledCaps(local, hub []string) []string {
+	combined := make([]string, 0, len(local)+len(hub))
+	combined = append(combined, local...)
+	combined = append(combined, hub...)
+	out, _ := normalizeDisabledCaps(combined, true)
+	return out
 }
 
 // parseValue accepts a quoted TOML basic string or a bare value, ignoring a
@@ -275,7 +366,33 @@ func SaveHub(dataDir, nodeToken string) error {
 	if existing.NodeID != "" {
 		fmt.Fprintf(&b, "node_id = %s\n", strconv.Quote(existing.NodeID))
 	}
+	// Capability policy is node-side, but a hub sharing the data directory must
+	// not erase the operator's settings either.
+	writePolicyLines(&b, existing.DisabledCaps, existing.ShellAllowlist, existing.ShellDenylist,
+		existing.FsAllowPaths, existing.ExecTimeoutSeconds, existing.AllowElevated)
 	return writeAtomic(Path(dataDir), b.String())
+}
+
+// writePolicyLines appends the non-default policy keys in a stable order.
+func writePolicyLines(b *strings.Builder, disabled, allowShell, denyShell, fsPaths []string, timeoutSeconds int, allowElevated bool) {
+	if len(disabled) > 0 {
+		fmt.Fprintf(b, "disabled_caps = [%s]\n", quoteList(disabled))
+	}
+	if len(allowShell) > 0 {
+		fmt.Fprintf(b, "shell_allowlist = [%s]\n", quoteList(allowShell))
+	}
+	if len(denyShell) > 0 {
+		fmt.Fprintf(b, "shell_denylist = [%s]\n", quoteList(denyShell))
+	}
+	if len(fsPaths) > 0 {
+		fmt.Fprintf(b, "fs_allow_paths = [%s]\n", quoteList(fsPaths))
+	}
+	if timeoutSeconds > 0 {
+		fmt.Fprintf(b, "exec_timeout_seconds = %d\n", timeoutSeconds)
+	}
+	if allowElevated {
+		b.WriteString("allow_elevated = true\n")
+	}
 }
 
 // SaveNodeToken updates only the node token in <data-dir>/config.toml. It is
@@ -384,7 +501,119 @@ func SaveNode(dataDir string, v Values) error {
 	if driverPath != "" {
 		fmt.Fprintf(&b, "cua.driver_path = %s\n", strconv.Quote(driverPath))
 	}
+
+	// Capability policy follows the same "only non-zero values are written"
+	// rule as browser_* so connection/pair saves never erase a policy that was
+	// edited in the capability page. SavePolicy is the authoritative writer
+	// that can also clear keys deliberately.
+	disabled, _ := normalizeDisabledCaps(v.DisabledCaps, true)
+	if v.DisabledCaps == nil {
+		disabled = existing.DisabledCaps
+	}
+	allowShell := trimStringList(v.ShellAllowlist, false)
+	if v.ShellAllowlist == nil {
+		allowShell = existing.ShellAllowlist
+	}
+	denyShell := trimStringList(v.ShellDenylist, false)
+	if v.ShellDenylist == nil {
+		denyShell = existing.ShellDenylist
+	}
+	fsPaths := trimStringList(v.FsAllowPaths, true)
+	if v.FsAllowPaths == nil {
+		fsPaths = existing.FsAllowPaths
+	}
+	timeoutSeconds := v.ExecTimeoutSeconds
+	if timeoutSeconds <= 0 {
+		timeoutSeconds = existing.ExecTimeoutSeconds
+	}
+	allowElevated := v.AllowElevated || existing.AllowElevated
+	writePolicyLines(&b, disabled, allowShell, denyShell, fsPaths, timeoutSeconds, allowElevated)
 	return writeAtomic(Path(dataDir), b.String())
+}
+
+// SavePolicy updates only the capability-policy keys in
+// <data-dir>/config.toml. Like SaveHubSettings it is line-oriented: every key
+// it does not own (hub/token/name/node_id/browser_*/hub settings) is copied
+// through untouched. An empty list/number/false removes its key rather than
+// writing an empty value, so clearing a policy returns the file to the empty
+// (= unrestricted) default.
+func SavePolicy(dataDir string, v Values) error {
+	path := Path(dataDir)
+	data, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	existing := string(data)
+	var lines []string
+	if existing != "" {
+		lines = strings.Split(existing, "\n")
+		if strings.HasSuffix(existing, "\n") && len(lines) > 0 && lines[len(lines)-1] == "" {
+			lines = lines[:len(lines)-1]
+		}
+	}
+
+	disabled, _ := normalizeDisabledCaps(v.DisabledCaps, true)
+	allowShell := trimStringList(v.ShellAllowlist, false)
+	denyShell := trimStringList(v.ShellDenylist, false)
+	fsPaths := trimStringList(v.FsAllowPaths, true)
+
+	updates := map[string]string{}
+	remove := map[string]bool{}
+	setList := func(key string, values []string) {
+		if len(values) > 0 {
+			updates[key] = key + " = [" + quoteList(values) + "]"
+		} else if hasTomlKey(lines, key) {
+			remove[key] = true
+		}
+	}
+	setList("disabled_caps", disabled)
+	setList("shell_allowlist", allowShell)
+	setList("shell_denylist", denyShell)
+	setList("fs_allow_paths", fsPaths)
+	if v.ExecTimeoutSeconds > 0 {
+		updates["exec_timeout_seconds"] = fmt.Sprintf("exec_timeout_seconds = %d", v.ExecTimeoutSeconds)
+	} else if hasTomlKey(lines, "exec_timeout_seconds") {
+		remove["exec_timeout_seconds"] = true
+	}
+	if v.AllowElevated {
+		updates["allow_elevated"] = "allow_elevated = true"
+	} else if hasTomlKey(lines, "allow_elevated") {
+		remove["allow_elevated"] = true
+	}
+	if len(updates) == 0 && len(remove) == 0 {
+		return nil
+	}
+
+	order := []string{
+		"disabled_caps", "shell_allowlist", "shell_denylist", "fs_allow_paths",
+		"exec_timeout_seconds", "allow_elevated",
+	}
+	seen := make(map[string]bool, len(updates))
+	out := make([]string, 0, len(lines)+len(updates))
+	for _, line := range lines {
+		if key, ok := tomlKey(line); ok {
+			if remove[key] {
+				seen[key] = true
+				continue
+			}
+			if replacement, ok := updates[key]; ok {
+				out = append(out, replacement)
+				seen[key] = true
+				continue
+			}
+		}
+		out = append(out, line)
+	}
+	for _, key := range order {
+		if replacement, ok := updates[key]; ok && !seen[key] {
+			out = append(out, replacement)
+			seen[key] = true
+		}
+	}
+	if len(out) == 0 {
+		return writeAtomic(path, "")
+	}
+	return writeAtomic(path, strings.Join(out, "\n")+"\n")
 }
 
 // SaveHubSettings updates only the optional hub keys in <data-dir>/config.toml.

@@ -2,8 +2,8 @@
 	<view class="page-body">
 		<view class="page-head">
 			<view class="page-head-text">
-				<text class="page-title">能力</text>
-				<text class="page-sub">本机执行器实际实现的能力</text>
+				<text class="page-title">权限与能力</text>
+				<text class="page-sub">决定 Hub 能在这台机器上做什么；关闭的能力不会上报，也无法调用。</text>
 			</view>
 			<view class="btn btn-ghost" hover-class="btn-hover" @click="load">
 				<text class="btn-text">{{ loading ? '读取中…' : '刷新' }}</text>
@@ -15,59 +15,112 @@
 			<text class="result-msg">{{ error }}</text>
 		</view>
 
-		<view class="card summary">
-			<view class="summary-main">
-				<text class="summary-num">{{ caps.length }}</text>
-				<text class="summary-label">项能力已实现</text>
-			</view>
-			<view class="badge badge-ok">
-				<text class="badge-text">本机能力表</text>
-			</view>
+		<view v-if="notice" :class="['result', noticeOK ? 'result-ok' : 'result-error']">
+			<text class="result-title">{{ noticeOK ? '已保存' : '操作未完成' }}</text>
+			<text class="result-msg">{{ notice }}</text>
 		</view>
 
-		<view v-if="loading && caps.length === 0" class="card empty">
-			<text class="empty-text">正在读取能力列表…</text>
-		</view>
-
-		<view v-else-if="caps.length === 0" class="card empty">
-			<text class="empty-text">后端没有返回任何能力</text>
-			<text class="empty-sub">executor.Caps() 为空，或当前构建裁剪了执行器。</text>
-		</view>
-
-		<view v-else class="card">
-			<text class="card-title">能力列表</text>
-			<view class="cap-row" v-for="(cap, idx) in caps" :key="cap.name">
-				<view class="cap-index">
-					<text class="cap-index-text">{{ idx + 1 }}</text>
+		<view class="card">
+			<view class="card-head-row">
+				<view class="card-head-text">
+					<text class="card-title">能力列表</text>
+					<text class="card-sub">开关改动即时写入 config.toml；下一次调用立即生效，无需重启节点。</text>
 				</view>
-				<view class="cap-main">
-					<view class="cap-head">
-						<text class="cap-name mono">{{ cap.name }}</text>
-						<view :class="['badge', capStatusClass(cap)]">
-							<text class="badge-text">{{ capStatus(cap) }}</text>
+				<view class="badge badge-ok">
+					<text class="badge-text">{{ enabledCount }} / {{ caps.length }} 开启</text>
+				</view>
+			</view>
+
+			<view v-if="loading && caps.length === 0" class="empty">
+				<text class="empty-text">正在读取能力列表…</text>
+			</view>
+			<view v-else-if="caps.length === 0" class="empty">
+				<text class="empty-text">后端没有返回任何能力</text>
+				<text class="empty-sub">executor.ImplementedCaps() 为空，或当前构建裁剪了执行器。</text>
+			</view>
+			<view v-else>
+				<view v-for="cap in caps" :key="cap.name" class="cap-row">
+					<view class="cap-main">
+						<view class="cap-head">
+							<text class="cap-name mono">{{ cap.name }}</text>
+							<text class="cap-label">{{ cap.label || cap.description }}</text>
+						</view>
+						<text class="cap-desc">{{ cap.description }}</text>
+						<view class="cap-meta">
+							<text class="cap-platform">平台：{{ cap.platform || '通用' }}</text>
+							<view v-if="cap.disabledBy === 'hub'" class="badge badge-warn cap-badge">
+								<text class="badge-text">Hub 已禁用</text>
+							</view>
+							<view v-else-if="cap.disabledBy === 'both'" class="badge badge-warn cap-badge">
+								<text class="badge-text">本机与 Hub 已禁用</text>
+							</view>
+							<view v-else-if="cap.disabledBy === 'local'" class="badge badge-idle cap-badge">
+								<text class="badge-text">本机已禁用</text>
+							</view>
 						</view>
 					</view>
-					<text class="cap-desc">{{ cap.description }}</text>
-					<text class="cap-platform">平台：{{ cap.platform || '通用' }}</text>
+					<view class="cap-switch">
+						<view v-if="cap.locked" class="badge badge-ok">
+							<text class="badge-text">强制开启</text>
+						</view>
+						<switch v-else :checked="!!cap.enabled" :disabled="cap.disabledBy === 'hub' || cap.disabledBy === 'both' || busy !== ''" color="#4ADE80" @change="onCapToggle(cap, $event)" />
+					</view>
 				</view>
+			</view>
+		</view>
+
+		<view v-if="shellEnabled" class="card">
+			<text class="card-title">shell.exec 细则</text>
+			<text class="card-sub">命令按前缀匹配；留空表示不限制，同时配置时黑名单优先。</text>
+
+			<view class="field">
+				<text class="field-label">命令白名单</text>
+				<textarea class="input textarea" :value="shellAllowText" placeholder="一行一个命令前缀，例如 echo" placeholder-style="color:#6B6B73" @input="onShellAllowInput" @blur="saveShellPolicy" />
+			</view>
+
+			<view class="field">
+				<text class="field-label">命令黑名单</text>
+				<textarea class="input textarea" :value="shellDenyText" placeholder="一行一个命令前缀，例如 rm" placeholder-style="color:#6B6B73" @input="onShellDenyInput" @blur="saveShellPolicy" />
+			</view>
+
+			<text class="field-hint">两者都空表示不限制；同时配置时黑名单优先。</text>
+		</view>
+
+		<view class="card">
+			<text class="card-title">fs.* 细则</text>
+			<text class="card-sub">限制 fs.read / fs.write / fs.list 只能访问这些路径前缀（含子路径，符号链接会先解析再判断）。</text>
+
+			<view class="field">
+				<text class="field-label">允许路径</text>
+				<textarea class="input textarea" :value="fsPathsText" placeholder="一行一个路径前缀，例如 C:\Projects\talon\tmp" placeholder-style="color:#6B6B73" @input="onFsPathsInput" @blur="saveFsPolicy" />
+				<text class="field-hint">空表示不限制。</text>
 			</view>
 		</view>
 
 		<view class="card">
-			<text class="card-title">状态口径</text>
-			<view class="legend-row">
-				<view class="badge badge-ok"><text class="badge-text">可用</text></view>
-				<text class="legend-text">已由 GetCapabilities 返回，executor.Caps() 已实现。</text>
+			<text class="card-title">执行</text>
+
+			<view class="field">
+				<text class="field-label">超时上限（秒）</text>
+				<input class="input timeout-input" type="number" :value="timeoutText" placeholder="0" placeholder-style="color:#6B6B73" @input="onTimeoutInput" @blur="saveExecPolicy" />
+				<text class="field-hint">0 表示使用默认值（shell.exec 默认 30 秒）。</text>
 			</view>
-			<view class="legend-row">
-				<view class="badge badge-warn"><text class="badge-text">需桌面</text></view>
-				<text class="legend-text">本机已实现，但截屏/注入需要未锁屏的交互桌面。</text>
+
+			<view class="switch-row">
+				<view class="switch-text">
+					<text class="row-title">允许提权执行</text>
+					<text class="row-desc">允许 shell.exec 在提权上下文运行；默认关闭。</text>
+				</view>
+				<switch :checked="!!policy.allowElevated" :disabled="busy !== ''" color="#4ADE80" @change="onElevatedChange" />
 			</view>
-			<view class="legend-row">
-				<view class="badge badge-idle"><text class="badge-text">未返回</text></view>
-				<text class="legend-text">本机未开启的能力不会出现在列表里，这是后端省略的结果。</text>
-			</view>
-			<text class="legend-note">Hub 端的「已禁用」策略当前没有绑定方法返回，页面不会伪造该状态。</text>
+		</view>
+
+		<view class="card">
+			<text class="card-title">说明</text>
+			<text class="legend-note">开关与细则改动会即时写入 {{ policy.configPath || 'config.toml' }}，不需要单独保存按钮。</text>
+			<text class="legend-note">被禁用但当前正在运行的调用不会被打断；切换后下一次调用立即生效，无需重启节点。</text>
+			<text class="legend-note">Hub 侧只能额外禁用（不能开启）；Hub 禁用与本地禁用取并集，任一方禁用即视为禁用。</text>
+			<text class="legend-note">sys.info 是诊断能力，永远强制开启，配置里写了也会被忽略并记录警告。</text>
 		</view>
 	</view>
 </template>
@@ -79,20 +132,80 @@
 		data() {
 			return {
 				caps: [],
+				policy: {
+					disabledCaps: [],
+					shellAllowlist: [],
+					shellDenylist: [],
+					fsAllowPaths: [],
+					execTimeoutSeconds: 0,
+					allowElevated: false,
+					configPath: ''
+				},
+				shellAllowText: '',
+				shellDenyText: '',
+				fsPathsText: '',
+				timeoutText: '0',
 				loading: true,
+				busy: '',
+				notice: '',
+				noticeOK: true,
 				error: ''
+			}
+		},
+		computed: {
+			enabledCount() {
+				let n = 0
+				for (let i = 0; i < this.caps.length; i++) {
+					if (this.caps[i] && this.caps[i].enabled) {
+						n++
+					}
+				}
+				return n
+			},
+			shellEnabled() {
+				for (let i = 0; i < this.caps.length; i++) {
+					const c = this.caps[i]
+					if (c && c.name === 'shell.exec') {
+						return !!c.enabled
+					}
+				}
+				return false
 			}
 		},
 		mounted() {
 			this.load()
 		},
 		methods: {
+			linesToList(text) {
+				const raw = String(text || '').replace(/\r/g, '').split('\n')
+				const out = []
+				for (let i = 0; i < raw.length; i++) {
+					const v = raw[i].trim()
+					if (v !== '') {
+						out.push(v)
+					}
+				}
+				return out
+			},
+			listToLines(list) {
+				return Array.isArray(list) ? list.join('\n') : ''
+			},
 			async load() {
 				this.loading = true
 				this.error = ''
+				this.notice = ''
 				try {
-					const list = await callHost('GetCapabilities')
+					const results = await Promise.all([
+						callHost('GetCapabilities'),
+						callHost('GetCapabilityPolicy')
+					])
+					const list = results[0]
+					const p = results[1] || {}
 					this.caps = Array.isArray(list) ? list : []
+					this.applyPolicy(p)
+					if (p.ok === false && p.message) {
+						this.error = p.message
+					}
 				} catch (e) {
 					this.error = errorText(e)
 					this.caps = []
@@ -100,95 +213,197 @@
 					this.loading = false
 				}
 			},
-			capStatus(cap) {
-				if (cap && (cap.name === 'screen.snapshot' || cap.name === 'computer.act')) {
-					return '可用 · 需桌面'
+			async loadCaps() {
+				try {
+					const list = await callHost('GetCapabilities')
+					this.caps = Array.isArray(list) ? list : []
+				} catch (e) {
+					this.error = errorText(e)
 				}
-				return '可用'
 			},
-			capStatusClass(cap) {
-				if (cap && (cap.name === 'screen.snapshot' || cap.name === 'computer.act')) {
-					return 'badge-warn'
+			applyPolicy(p) {
+				const data = p || {}
+				this.policy = {
+					disabledCaps: Array.isArray(data.disabledCaps) ? data.disabledCaps : [],
+					shellAllowlist: Array.isArray(data.shellAllowlist) ? data.shellAllowlist : [],
+					shellDenylist: Array.isArray(data.shellDenylist) ? data.shellDenylist : [],
+					fsAllowPaths: Array.isArray(data.fsAllowPaths) ? data.fsAllowPaths : [],
+					execTimeoutSeconds: data.execTimeoutSeconds ? Number(data.execTimeoutSeconds) : 0,
+					allowElevated: !!data.allowElevated,
+					configPath: data.configPath || ''
 				}
-				return 'badge-ok'
+				this.shellAllowText = this.listToLines(this.policy.shellAllowlist)
+				this.shellDenyText = this.listToLines(this.policy.shellDenylist)
+				this.fsPathsText = this.listToLines(this.policy.fsAllowPaths)
+				this.timeoutText = String(this.policy.execTimeoutSeconds || 0)
+			},
+			applyResult(r, fallbackMessage) {
+				const data = r || {}
+				if (data.ok === false) {
+					this.noticeOK = false
+					this.notice = data.message || '操作失败。'
+					return false
+				}
+				this.applyPolicy(data)
+				this.noticeOK = true
+				this.notice = data.message || fallbackMessage || '已保存。'
+				return true
+			},
+			async onCapToggle(cap, e) {
+				if (!cap || this.busy || cap.locked || cap.disabledBy === 'hub' || cap.disabledBy === 'both') {
+					return
+				}
+				const enabled = e && e.detail ? !!e.detail.value : false
+				this.busy = 'cap'
+				this.notice = ''
+				try {
+					const r = await callHost('SetCapabilityEnabled', cap.name, enabled)
+					this.applyResult(r, enabled ? '已开启 ' + cap.name : '已禁用 ' + cap.name)
+					await this.loadCaps()
+				} catch (err) {
+					this.noticeOK = false
+					this.notice = errorText(err)
+					await this.loadCaps()
+				} finally {
+					this.busy = ''
+				}
+			},
+			onShellAllowInput(e) {
+				this.shellAllowText = e && e.detail ? e.detail.value : ''
+			},
+			onShellDenyInput(e) {
+				this.shellDenyText = e && e.detail ? e.detail.value : ''
+			},
+			onFsPathsInput(e) {
+				this.fsPathsText = e && e.detail ? e.detail.value : ''
+			},
+			onTimeoutInput(e) {
+				this.timeoutText = e && e.detail ? e.detail.value : ''
+			},
+			async saveShellPolicy() {
+				if (this.busy) {
+					return
+				}
+				this.busy = 'shell'
+				this.notice = ''
+				try {
+					const r = await callHost('SaveShellPolicy', this.linesToList(this.shellAllowText), this.linesToList(this.shellDenyText))
+					this.applyResult(r, '已保存 shell.exec 细则。')
+				} catch (err) {
+					this.noticeOK = false
+					this.notice = errorText(err)
+				} finally {
+					this.busy = ''
+				}
+			},
+			async saveFsPolicy() {
+				if (this.busy) {
+					return
+				}
+				this.busy = 'fs'
+				this.notice = ''
+				try {
+					const r = await callHost('SaveFsAllowPaths', this.linesToList(this.fsPathsText))
+					this.applyResult(r, '已保存 fs.* 允许路径。')
+				} catch (err) {
+					this.noticeOK = false
+					this.notice = errorText(err)
+				} finally {
+					this.busy = ''
+				}
+			},
+			parsedTimeout() {
+				const n = parseInt(String(this.timeoutText || '0'), 10)
+				if (isNaN(n) || n < 0) {
+					return 0
+				}
+				return n
+			},
+			async saveExecPolicy() {
+				if (this.busy) {
+					return
+				}
+				this.busy = 'exec'
+				this.notice = ''
+				try {
+					const r = await callHost('SaveExecPolicy', this.parsedTimeout(), !!this.policy.allowElevated)
+					this.applyResult(r, '已保存执行策略。')
+				} catch (err) {
+					this.noticeOK = false
+					this.notice = errorText(err)
+				} finally {
+					this.busy = ''
+				}
+			},
+			async onElevatedChange(e) {
+				if (this.busy) {
+					return
+				}
+				const enabled = e && e.detail ? !!e.detail.value : false
+				this.busy = 'exec'
+				this.notice = ''
+				try {
+					const r = await callHost('SaveExecPolicy', this.parsedTimeout(), enabled)
+					this.applyResult(r, enabled ? '已允许提权执行。' : '已关闭提权执行。')
+				} catch (err) {
+					this.noticeOK = false
+					this.notice = errorText(err)
+				} finally {
+					this.busy = ''
+				}
 			}
 		}
 	}
 </script>
 
 <style>
-	.summary {
+	.card-head-row {
 		display: flex;
 		flex-direction: row;
 		align-items: center;
 		justify-content: space-between;
-		padding-top: 14px;
-		padding-bottom: 14px;
+		margin-bottom: 6px;
 	}
 
-	.summary-main {
+	.card-head-text {
+		flex: 1;
 		display: flex;
-		flex-direction: row;
-		align-items: baseline;
-	}
-
-	.summary-num {
-		font-size: 26px;
-		font-weight: 700;
-		color: #4ADE80;
-	}
-
-	.summary-label {
-		font-size: 12px;
-		color: #9A9AA2;
-		margin-left: 8px;
+		flex-direction: column;
+		padding-right: 10px;
 	}
 
 	.cap-row {
 		display: flex;
 		flex-direction: row;
-		align-items: flex-start;
+		align-items: center;
 		padding-top: 12px;
 		padding-bottom: 12px;
 		border-bottom: 1px solid #2D2D34;
-	}
-
-	.cap-index {
-		width: 24px;
-		height: 24px;
-		border-radius: 12px;
-		background-color: #2B2B32;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		margin-right: 10px;
-		margin-top: 1px;
-	}
-
-	.cap-index-text {
-		font-size: 11px;
-		color: #9A9AA2;
 	}
 
 	.cap-main {
 		flex: 1;
 		display: flex;
 		flex-direction: column;
+		padding-right: 10px;
 	}
 
 	.cap-head {
 		display: flex;
 		flex-direction: row;
-		align-items: center;
-		justify-content: space-between;
+		align-items: baseline;
 	}
 
 	.cap-name {
-		flex: 1;
-		padding-right: 8px;
 		font-size: 13px;
 		color: #E8E8EC;
 		font-weight: 600;
+	}
+
+	.cap-label {
+		font-size: 12px;
+		color: #9A9AA2;
+		margin-left: 10px;
 	}
 
 	.cap-desc {
@@ -198,31 +413,75 @@
 		margin-top: 4px;
 	}
 
-	.cap-platform {
-		font-size: 11px;
-		color: #6B6B73;
-		margin-top: 3px;
-	}
-
-	.legend-row {
+	.cap-meta {
 		display: flex;
 		flex-direction: row;
 		align-items: center;
-		margin-bottom: 8px;
+		margin-top: 4px;
 	}
 
-	.legend-text {
-		flex: 1;
-		font-size: 12px;
-		color: #B9B9C2;
+	.cap-platform {
+		font-size: 11px;
+		color: #6B6B73;
+	}
+
+	.cap-badge {
 		margin-left: 8px;
+	}
+
+	.cap-switch {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: flex-end;
+		min-width: 84px;
+	}
+
+	.textarea {
+		height: 88px;
+		padding-top: 8px;
+		padding-bottom: 8px;
+		line-height: 18px;
+		font-size: 12px;
+	}
+
+	.timeout-input {
+		width: 160px;
+	}
+
+	.switch-row {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding-top: 8px;
+		padding-bottom: 4px;
+	}
+
+	.switch-text {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		padding-right: 12px;
+	}
+
+	.row-title {
+		font-size: 13px;
+		font-weight: 600;
+		color: #E8E8EC;
+	}
+
+	.row-desc {
+		font-size: 11px;
+		color: #9A9AA2;
 		line-height: 17px;
+		margin-top: 3px;
 	}
 
 	.legend-note {
 		font-size: 11px;
-		color: #6B6B73;
-		line-height: 17px;
+		color: #9A9AA2;
+		line-height: 18px;
 		margin-top: 4px;
 	}
 </style>
