@@ -13,11 +13,25 @@
 			</view>
 		</view>
 
+		<view v-else-if="!roleReady" class="role-gate">
+			<view class="role-gate-side">
+				<view class="skeleton skeleton-brand"></view>
+				<view class="skeleton skeleton-nav"></view>
+				<view class="skeleton skeleton-nav"></view>
+				<view class="skeleton skeleton-nav"></view>
+			</view>
+			<view class="role-gate-main">
+				<view class="skeleton skeleton-title"></view>
+				<view class="skeleton skeleton-line"></view>
+				<view class="skeleton skeleton-line skeleton-short"></view>
+			</view>
+		</view>
+
 		<view v-else class="layout">
 			<view class="sidebar">
 				<view class="brand">
 					<text class="brand-title">Talon</text>
-					<text class="brand-sub">设置</text>
+					<text class="brand-sub">{{ brandSub }}</text>
 				</view>
 				<view class="nav">
 					<view v-for="item in navItems" :key="item.key" :class="['nav-item', activePage === item.key ? 'nav-active' : '']" hover-class="nav-hover" @click="switchPage(item.key)">
@@ -94,6 +108,7 @@
 				hostChecking: true,
 				hostAttempts: 0,
 				hostError: '',
+				roleReady: false,
 				activePage: 'overview',
 				overview: null,
 				overviewLoading: false,
@@ -125,17 +140,21 @@
 			},
 			windowTitle() {
 				if (this.role === 'hub') {
-					return 'Hub 管理'
+					return 'Talon Hub'
 				}
-				return this.pageTitle
+				if (this.role === 'node') {
+					return 'Talon 节点'
+				}
+				return 'Talon'
 			},
-			pageTitle() {
-				for (let i = 0; i < this.navItems.length; i++) {
-					if (this.navItems[i].key === this.activePage) {
-						return this.navItems[i].label
-					}
+			brandSub() {
+				if (this.role === 'hub') {
+					return 'Hub'
 				}
-				return 'Talon 设置'
+				if (this.role === 'node') {
+					return '节点'
+				}
+				return '设置'
 			},
 			statusLabel() {
 				if (!this.overview) {
@@ -230,6 +249,8 @@
 					this.identityError = '角色读取失败：' + errorText(e)
 				}
 				this.activePage = this.role === 'hub' ? 'hub-overview' : 'overview'
+				// 角色已确定，立刻放行导航；版本号稍后再填，不再让首帧等待。
+				this.roleReady = true
 				try {
 					const v = await callHost('GetVersion')
 					this.appVersion = v && v.current ? String(v.current) : ''
@@ -331,6 +352,62 @@
 
 	.host-btn {
 		margin-top: 18px;
+	}
+
+	.role-gate {
+		width: 100%;
+		height: 100vh;
+		display: flex;
+		flex-direction: row;
+		background-color: #1A1A1E;
+	}
+
+	.role-gate-side {
+		width: 160px;
+		flex-shrink: 0;
+		display: flex;
+		flex-direction: column;
+		padding: 20px 18px;
+		background-color: #202024;
+		border-right: 1px solid #2B2B31;
+	}
+
+	.role-gate-main {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		padding: 24px 22px;
+	}
+
+	.skeleton {
+		background-color: #2A2A31;
+		border-radius: 6px;
+	}
+
+	.skeleton-brand {
+		width: 90px;
+		height: 20px;
+		margin-bottom: 26px;
+	}
+
+	.skeleton-nav {
+		height: 30px;
+		margin-bottom: 8px;
+	}
+
+	.skeleton-title {
+		width: 180px;
+		height: 22px;
+		margin-bottom: 18px;
+	}
+
+	.skeleton-line {
+		height: 14px;
+		margin-bottom: 10px;
+	}
+
+	.skeleton-short {
+		width: 60%;
 	}
 
 	.nav-hover {

@@ -37,45 +37,62 @@
 			</view>
 
 			<view class="field">
-				<text class="field-label">令牌</text>
+				<text class="field-label">节点名</text>
 				<view class="input-row">
-					<input class="input input-grow" :value="token" :password="!showToken" :placeholder="tokenPlaceholder" placeholder-style="color:#6B6B73" @input="onTokenInput" />
-					<view class="mini-btn" hover-class="btn-hover" @click="toggleToken">
-						<text class="mini-btn-text">{{ showToken ? '隐藏' : '显示' }}</text>
+					<input class="input input-grow" :value="name" :placeholder="namePlaceholder" placeholder-style="color:#6B6B73" @input="onNameInput" />
+					<view class="mini-btn restore-btn" hover-class="btn-hover" @click="restoreName">
+						<text class="mini-btn-text">↺ 恢复系统名称</text>
 					</view>
 				</view>
-				<text class="field-hint">{{ tokenHint }}</text>
+				<text class="field-hint">{{ nameHint }}</text>
 			</view>
 
 			<view class="field">
-				<text class="field-label">节点名</text>
-				<input class="input" :value="name" :placeholder="namePlaceholder" placeholder-style="color:#6B6B73" @input="onNameInput" />
-				<text class="field-hint">留空时后端会使用系统主机名。</text>
-			</view>
-
-			<view class="btn-row">
-				<view :class="['btn', 'btn-primary', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="goSave">
-					<text class="btn-text btn-text-dark">{{ busy === 'save' ? '保存中…' : '保存' }}</text>
+				<text class="field-label">接入方式</text>
+				<view class="segmented">
+					<view :class="['seg-item', mode === 'pair' ? 'seg-item-active' : '']" hover-class="seg-hover" @click="switchMode('pair')">
+						<text :class="['seg-text', mode === 'pair' ? 'seg-text-active' : '']">配对码</text>
+					</view>
+					<view :class="['seg-item', mode === 'token' ? 'seg-item-active' : '']" hover-class="seg-hover" @click="switchMode('token')">
+						<text :class="['seg-text', mode === 'token' ? 'seg-text-active' : '']">共享令牌</text>
+					</view>
 				</view>
-				<view :class="['btn', 'btn-gap', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="goTest">
-					<text class="btn-text">{{ busy === 'test' ? '测试中…' : '测试连接' }}</text>
+				<text class="field-hint">二选一；切换会清空另一种凭据的输入，避免同时提交。</text>
+			</view>
+
+			<view v-if="mode === 'pair'">
+				<view class="field">
+					<text class="field-label">配对码</text>
+					<input class="input mono" :value="pairCode" maxlength="9" placeholder="XXXX-XXXX" placeholder-style="color:#6B6B73" @input="onPairInput" />
+					<text class="field-hint">在 Hub 生成一次性配对码（10 分钟内有效，只能用一次）；8 位十六进制，中间自动补连字符；最多等待 20 秒。</text>
+				</view>
+
+				<view class="btn-row">
+					<view :class="['btn', 'btn-primary', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="goPair">
+						<text class="btn-text btn-text-dark">{{ busy === 'pair' ? '配对中…' : '配对并连接' }}</text>
+					</view>
 				</view>
 			</view>
-		</view>
 
-		<view class="card">
-			<text class="card-title">配对码接入</text>
-			<text class="card-sub">在 Hub 生成一次性配对码，节点会自动换发本机专属令牌。</text>
+			<view v-else>
+				<view class="field">
+					<text class="field-label">共享令牌</text>
+					<view class="input-row">
+						<input class="input input-grow" :value="token" :password="!showToken" :placeholder="tokenPlaceholder" placeholder-style="color:#6B6B73" @input="onTokenInput" />
+						<view class="mini-btn" hover-class="btn-hover" @click="toggleToken">
+							<text class="mini-btn-text">{{ showToken ? '隐藏' : '显示' }}</text>
+						</view>
+					</view>
+					<text class="field-hint">{{ tokenHint }}</text>
+				</view>
 
-			<view class="field">
-				<text class="field-label">配对码</text>
-				<input class="input mono" :value="pairCode" maxlength="9" placeholder="XXXX-XXXX" placeholder-style="color:#6B6B73" @input="onPairInput" />
-				<text class="field-hint">8 位十六进制，中间自动补连字符；最多等待 20 秒。</text>
-			</view>
-
-			<view class="btn-row">
-				<view :class="['btn', 'btn-primary', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="goPair">
-					<text class="btn-text btn-text-dark">{{ busy === 'pair' ? '配对中…' : '配对码接入' }}</text>
+				<view class="btn-row">
+					<view :class="['btn', 'btn-primary', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="goSave">
+						<text class="btn-text btn-text-dark">{{ busy === 'save' ? '保存中…' : '保存' }}</text>
+					</view>
+					<view :class="['btn', 'btn-gap', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="goTest">
+						<text class="btn-text">{{ busy === 'test' ? '测试中…' : '测试连接' }}</text>
+					</view>
 				</view>
 			</view>
 		</view>
@@ -100,6 +117,8 @@
 		data() {
 			return {
 				hub: '',
+				mode: 'pair',
+				modeChosen: false,
 				token: '',
 				name: '',
 				namePlaceholder: '留空使用系统主机名',
@@ -135,7 +154,16 @@
 				if (this.dedicated) {
 					return '已配对令牌仅显示掩码'
 				}
+				if (this.hasToken) {
+					return '留空沿用已保存令牌'
+				}
 				return 'tln_... 或 tln_p_...'
+			},
+			nameHint() {
+				if (this.hostname) {
+					return '留空时后端会使用系统主机名（' + this.hostname + '）；点「↺ 恢复系统名称」会填入它，仍需保存。'
+				}
+				return '留空时后端会使用系统主机名；点「↺ 恢复系统名称」可向系统查询并填入，仍需保存。'
 			},
 			tokenHint() {
 				if (this.dedicated && !this.tokenDirty) {
@@ -166,6 +194,12 @@
 					this.hasToken = !!data.hasToken
 					this.dedicated = !!data.dedicated
 					this.tokenDirty = false
+					if (!this.modeChosen) {
+						// 首次打开：已保存令牌的机器默认停在「共享令牌」，全新机器
+						// 默认走「配对码」。之后刷新不再改动用户当前选择。
+						this.mode = this.hasToken ? 'token' : 'pair'
+						this.modeChosen = true
+					}
 				} catch (e) {
 					this.error = errorText(e)
 				} finally {
@@ -188,6 +222,49 @@
 			},
 			toggleToken() {
 				this.showToken = !this.showToken
+			},
+			switchMode(next) {
+				if (next !== 'pair' && next !== 'token') {
+					return
+				}
+				if (this.mode === next) {
+					return
+				}
+				this.mode = next
+				this.setResult('', '', '', '')
+				// 两种凭据绝不同时提交：切到配对码就清空令牌输入，切到共享
+				// 令牌就清空配对码输入。
+				if (next === 'pair') {
+					this.token = ''
+					this.tokenDirty = false
+				} else {
+					this.pairCode = ''
+				}
+			},
+			async restoreName() {
+				if (this.busy) {
+					return
+				}
+				let hostname = this.hostname
+				if (!hostname) {
+					try {
+						const c = await callHost('GetConnection')
+						hostname = c && c.hostname ? String(c.hostname) : ''
+						if (hostname) {
+							this.hostname = hostname
+							this.namePlaceholder = '留空使用 ' + hostname
+						}
+					} catch (e) {
+						this.setResult('error', '读取系统名称失败', errorText(e), '')
+						return
+					}
+				}
+				if (!hostname) {
+					this.setResult('error', '读不到系统名称', '系统没有返回主机名，请手动填写节点名。', '')
+					return
+				}
+				this.name = hostname
+				this.setResult('ok', '已填入系统名称', '节点名已填为 ' + hostname + '，保存或配对后生效。', '')
 			},
 			maskedToken() {
 				return this.dedicated && !this.tokenDirty && this.token.indexOf('…') >= 0
@@ -288,7 +365,7 @@
 						if (r.tokenTip) {
 							detail.push('新令牌：' + r.tokenTip)
 						}
-						this.setResult('ok', '配对成功', r.message || '已换发本机专属令牌。', detail.join('  '))
+						this.setResult('ok', '配对成功', '已换发本机专属令牌。' + (r.message ? ' ' + r.message : ''), detail.join('  '))
 						this.pairCode = ''
 						this.$emit('saved')
 						await this.load()
@@ -314,6 +391,50 @@
 		display: flex;
 		flex-direction: row;
 		align-items: center;
+	}
+
+	.restore-btn {
+		flex-shrink: 0;
+	}
+
+	.segmented {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		background-color: #1C1C21;
+		border: 1px solid #34343C;
+		border-radius: 8px;
+		padding: 3px;
+	}
+
+	.seg-item {
+		flex: 1;
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		height: 30px;
+		border-radius: 6px;
+		border: 1px solid transparent;
+	}
+
+	.seg-item-active {
+		background-color: #2F6B45;
+		border-color: #3E8A5A;
+	}
+
+	.seg-hover {
+		background-color: #26262C;
+	}
+
+	.seg-text {
+		font-size: 13px;
+		color: #9A9AA2;
+	}
+
+	.seg-text-active {
+		color: #E8F5EC;
+		font-weight: 600;
 	}
 
 	.kv {

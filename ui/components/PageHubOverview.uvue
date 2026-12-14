@@ -28,7 +28,11 @@
 					<text class="hero-meta-text">{{ versionLabel }}</text>
 				</view>
 			</view>
-			<text v-if="loaded && !info.running" class="hero-detail">{{ detailText }}</text>
+			<text v-if="loaded && detailText && !statsProblem" class="hero-detail">{{ detailText }}</text>
+			<view v-if="loaded && statsProblem" class="result result-warn mt-10">
+				<text class="result-title">节点统计不可用</text>
+				<text class="result-msg">{{ detailText }}</text>
+			</view>
 			<view v-if="loaded && !info.running" class="btn-row">
 				<view :class="['btn', 'btn-primary', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="startHub">
 					<text class="btn-text btn-text-dark">{{ busy ? '启动中…' : '启动 Hub' }}</text>
@@ -39,19 +43,19 @@
 		<view class="card">
 			<view class="stat-row">
 				<view class="stat">
-					<text class="stat-num">{{ num(info.total) }}</text>
+					<text class="stat-num">{{ num(counts.total) }}</text>
 					<text class="stat-label">总节点</text>
 				</view>
 				<view class="stat">
-					<text class="stat-num stat-ok">{{ num(info.online) }}</text>
+					<text class="stat-num stat-ok">{{ num(counts.online) }}</text>
 					<text class="stat-label">在线</text>
 				</view>
 				<view class="stat">
-					<text class="stat-num stat-warn">{{ num(info.pending) }}</text>
+					<text class="stat-num stat-warn">{{ num(counts.pending) }}</text>
 					<text class="stat-label">待批</text>
 				</view>
 				<view class="stat">
-					<text class="stat-num stat-offline">{{ num(info.offline) }}</text>
+					<text class="stat-num stat-offline">{{ num(counts.offline) }}</text>
 					<text class="stat-label">离线</text>
 				</view>
 			</view>
@@ -107,6 +111,7 @@
 
 <script>
 	import { callHost, errorText, textOr } from '../lib/host'
+	import { overviewHasProblem, splitCounts } from '../lib/hubModel'
 
 	export default {
 		data() {
@@ -123,6 +128,15 @@
 			}
 		},
 		computed: {
+			counts() {
+				const i = this.info || {}
+				// 在线 / 待批 / 离线互斥；后端历史字段 info.offline 把 pending
+				// 也算进去了，所以这里统一按 total - online - pending 重算。
+				return splitCounts(i.total, i.online, i.pending)
+			},
+			statsProblem() {
+				return overviewHasProblem(this.info)
+			},
 			stateLabel() {
 				if (this.loading && !this.loaded) {
 					return '读取中'
@@ -148,7 +162,13 @@
 				return this.info.version + ' · 协议 v' + this.info.protocol
 			},
 			detailText() {
-				return this.info.detail || 'Hub 没有响应，点下面的按钮启动。'
+				if (this.info && this.info.detail) {
+					return this.info.detail
+				}
+				if (this.info && this.info.running) {
+					return 'Hub 正在运行，但没有返回节点统计。'
+				}
+				return 'Hub 没有响应，点下面的按钮启动。'
 			}
 		},
 		mounted() {

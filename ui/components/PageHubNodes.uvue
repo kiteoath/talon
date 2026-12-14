@@ -3,7 +3,7 @@
 		<view class="page-head">
 			<view class="page-head-text">
 				<text class="page-title">节点</text>
-				<text class="page-sub">接入 Hub 的节点与审批状态</text>
+				<text class="page-sub">接入 Hub 的节点与审批状态；点一行展开详情</text>
 			</view>
 			<view :class="['btn', 'btn-ghost', loading ? 'btn-disabled' : '']" hover-class="btn-hover" @click="refresh">
 				<text class="btn-text">{{ loading ? '读取中…' : '刷新' }}</text>
@@ -23,19 +23,19 @@
 		<view class="card">
 			<view class="stat-row">
 				<view class="stat">
-					<text class="stat-num">{{ num(list.total) }}</text>
+					<text class="stat-num">{{ num(counts.total) }}</text>
 					<text class="stat-label">总节点</text>
 				</view>
 				<view class="stat">
-					<text class="stat-num stat-ok">{{ num(list.online) }}</text>
+					<text class="stat-num stat-ok">{{ num(counts.online) }}</text>
 					<text class="stat-label">在线</text>
 				</view>
 				<view class="stat">
-					<text class="stat-num stat-warn">{{ num(list.pending) }}</text>
+					<text class="stat-num stat-warn">{{ num(counts.pending) }}</text>
 					<text class="stat-label">待批</text>
 				</view>
 				<view class="stat">
-					<text class="stat-num stat-offline">{{ num(list.offline) }}</text>
+					<text class="stat-num stat-offline">{{ num(counts.offline) }}</text>
 					<text class="stat-label">离线</text>
 				</view>
 			</view>
@@ -71,17 +71,19 @@
 				<view class="c-name">
 					<text class="col-head">显示名</text>
 				</view>
-				<view class="c-platform">
-					<text class="col-head">平台</text>
-				</view>
-				<view class="c-status">
-					<text class="col-head">状态</text>
-				</view>
-				<view class="c-last">
-					<text class="col-head">最后在线</text>
-				</view>
-				<view class="c-caps">
-					<text class="col-head">能力数</text>
+				<view class="node-meta">
+					<view class="c-platform">
+						<text class="col-head">平台</text>
+					</view>
+					<view class="c-status">
+						<text class="col-head">状态</text>
+					</view>
+					<view class="c-last">
+						<text class="col-head">最后在线</text>
+					</view>
+					<view class="c-caps">
+						<text class="col-head">能力数</text>
+					</view>
 				</view>
 				<view class="c-actions">
 					<text class="col-head col-head-right">操作</text>
@@ -89,7 +91,7 @@
 			</view>
 
 			<view v-for="node in nodes" :key="node.id" class="node-item">
-				<view class="node-row">
+				<view class="node-row" hover-class="node-row-hover" @click="toggleExpand(node)">
 					<view class="c-name">
 						<view class="node-name-row">
 							<text class="node-name">{{ val(node.name) }}</text>
@@ -101,37 +103,106 @@
 						</view>
 						<text class="node-id mono">{{ val(node.id) }}</text>
 					</view>
-					<text class="c-platform node-cell">{{ val(node.platform) }}</text>
-					<view class="c-status">
-						<view :class="['badge', statusClass(node)]">
-							<text class="badge-text">{{ val(node.statusLabel) }}</text>
+
+					<view class="node-meta">
+						<view class="c-platform">
+							<text class="meta-label">平台</text>
+							<text class="node-cell">{{ val(node.platform) }}</text>
+						</view>
+						<view class="c-status">
+							<text class="meta-label">状态</text>
+							<view :class="['badge', statusClass(node)]">
+								<text class="badge-text">{{ val(node.statusLabel) }}</text>
+							</view>
+						</view>
+						<view class="c-last">
+							<text class="meta-label">最后在线</text>
+							<text class="node-cell">{{ relative(node) }}</text>
+						</view>
+						<view class="c-caps">
+							<text class="meta-label">能力</text>
+							<text class="node-cell">{{ num(node.capsCount) }} 项</text>
 						</view>
 					</view>
-					<text class="c-last node-cell">{{ val(node.lastSeenLabel) }}</text>
-					<text class="c-caps node-cell">{{ num(node.capsCount) }}</text>
-					<view class="c-actions">
-						<view v-if="node.builtin" class="row-hint">
-							<text class="row-hint-text">{{ val(node.removeHint) }}</text>
-						</view>
-						<view v-else class="row-actions">
-							<view :class="['row-btn', editingTagsId === node.id ? 'row-btn-active' : '', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="startEditTags(node)">
-								<text class="row-btn-text">标签</text>
-							</view>
-							<view v-if="node.canApprove" :class="['row-btn', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="approve(node)">
+
+					<view class="c-actions" @click.stop>
+						<view v-if="node.builtin" class="row-actions">
+							<view class="row-btn row-btn-disabled">
 								<text class="row-btn-text">批准</text>
 							</view>
-							<view v-if="node.canReject" :class="['row-btn', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="reject(node)">
+							<view class="row-btn row-btn-disabled">
 								<text class="row-btn-text">拒绝</text>
 							</view>
-							<view v-if="node.canRemove" :class="['row-btn', pendingRemove === node.id ? 'row-btn-danger' : '', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="askRemove(node)">
+							<view class="row-btn row-btn-disabled">
+								<text class="row-btn-text">移除</text>
+							</view>
+							<text class="row-hint-text">本机节点不可操作</text>
+						</view>
+						<view v-else class="row-actions">
+							<view :class="['row-btn', editingTagsId === node.id ? 'row-btn-active' : '', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click.stop="startEditTags(node)">
+								<text class="row-btn-text">标签</text>
+							</view>
+							<view v-if="canApprove(node)" :class="['row-btn', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click.stop="approve(node)">
+								<text class="row-btn-text">{{ node.status === 'rejected' ? '重新批准' : '批准' }}</text>
+							</view>
+							<view v-if="canReject(node)" :class="['row-btn', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click.stop="reject(node)">
+								<text class="row-btn-text">拒绝</text>
+							</view>
+							<view v-if="canRemove(node)" :class="['row-btn', pendingRemove === node.id ? 'row-btn-danger' : '', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click.stop="askRemove(node)">
 								<text :class="['row-btn-text', pendingRemove === node.id ? 'row-btn-danger-text' : '']">{{ pendingRemove === node.id ? '确认移除' : '移除' }}</text>
 							</view>
-							<text v-if="!node.canApprove && !node.canReject && !node.canRemove" class="row-hint-text">—</text>
 						</view>
 					</view>
 				</view>
 
-				<view v-if="editingTagsId === node.id" class="tag-edit">
+				<view v-if="expandedId === node.id" class="node-detail">
+					<view class="detail-row">
+						<text class="detail-label">节点 ID</text>
+						<text class="detail-value detail-id mono" :user-select="true">{{ val(node.id) }}</text>
+					</view>
+
+					<view class="detail-row">
+						<text class="detail-label">最后在线</text>
+						<text class="detail-value">{{ lastSeenText(node) }}</text>
+					</view>
+
+					<view class="detail-row">
+						<text class="detail-label">IP</text>
+						<text class="detail-value">{{ ipText(node) }}</text>
+					</view>
+
+					<view class="detail-block">
+						<text class="detail-label">全部能力（{{ listCount(node.caps) }}）</text>
+						<view v-if="hasItems(node.caps)" class="detail-chips">
+							<view v-for="(cap, ci) in node.caps" :key="ci" class="detail-chip">
+								<text class="detail-chip-text mono">{{ cap }}</text>
+							</view>
+						</view>
+						<text v-else class="detail-empty">无</text>
+					</view>
+
+					<view class="detail-block">
+						<text class="detail-label">被禁用的能力（{{ listCount(node.disabledCaps) }}）</text>
+						<view v-if="hasItems(node.disabledCaps)" class="detail-chips">
+							<view v-for="(cap, di) in node.disabledCaps" :key="di" class="detail-chip detail-chip-off">
+								<text class="detail-chip-text detail-chip-text-off mono">{{ cap }}</text>
+							</view>
+						</view>
+						<text v-else class="detail-empty">无</text>
+					</view>
+
+					<view class="detail-block">
+						<text class="detail-label">标签（{{ listCount(node.tags) }}）</text>
+						<view v-if="hasItems(node.tags)" class="detail-chips">
+							<view v-for="(tag, gi) in node.tags" :key="gi" class="detail-chip">
+								<text class="detail-chip-text">{{ tag }}</text>
+							</view>
+						</view>
+						<text v-else class="detail-empty">无</text>
+					</view>
+				</view>
+
+				<view v-if="editingTagsId === node.id" class="tag-edit" @click.stop>
 					<view class="tag-edit-main">
 						<input class="input tag-input" :value="tagDraft" placeholder="prod，builder（中英文逗号均可）" placeholder-style="color:#6B6B73" @input="onTagInput" />
 						<view class="tag-edit-actions">
@@ -154,6 +225,7 @@
 
 <script>
 	import { callHost, errorText, textOr } from '../lib/host'
+	import { nodeActions, relativeTime, splitCounts } from '../lib/hubModel'
 
 	export default {
 		data() {
@@ -165,6 +237,7 @@
 				loading: true,
 				busy: '',
 				pendingRemove: '',
+				expandedId: '',
 				editingTagsId: '',
 				tagDraft: '',
 				tagsSaving: false,
@@ -178,6 +251,10 @@
 		computed: {
 			nodes() {
 				return this.list && Array.isArray(this.list.nodes) ? this.list.nodes : []
+			},
+			counts() {
+				const l = this.list || {}
+				return splitCounts(l.total, l.online, l.pending)
 			},
 			emptyText() {
 				if (this.list && this.list.message) {
@@ -232,6 +309,39 @@
 				}
 				return 'badge-idle'
 			},
+			canApprove(node) {
+				return nodeActions(node && node.status, !!(node && node.builtin)).canApprove
+			},
+			canReject(node) {
+				return nodeActions(node && node.status, !!(node && node.builtin)).canReject
+			},
+			canRemove(node) {
+				return nodeActions(node && node.status, !!(node && node.builtin)).canRemove
+			},
+			hasItems(list) {
+				return Array.isArray(list) && list.length > 0
+			},
+			listCount(list) {
+				return Array.isArray(list) ? list.length : 0
+			},
+			relative(node) {
+				return relativeTime(node && node.lastSeen, Math.floor(Date.now() / 1000))
+			},
+			lastSeenText(node) {
+				if (!node || !node.lastSeen || node.lastSeen <= 0) {
+					return '从未在线'
+				}
+				return this.val(node.lastSeenLabel) + ' · ' + this.relative(node)
+			},
+			ipText(node) {
+				return node && node.builtin ? '127.0.0.1（本机）' : '管理 API 不暴露'
+			},
+			toggleExpand(node) {
+				if (!node || !node.id) {
+					return
+				}
+				this.expandedId = this.expandedId === node.id ? '' : node.id
+			},
 			setNotice(tone, message) {
 				this.notice = {
 					tone: tone,
@@ -240,6 +350,7 @@
 			},
 			refresh() {
 				this.pendingRemove = ''
+				this.expandedId = ''
 				this.editingTagsId = ''
 				this.tagDraft = ''
 				this.setNotice('', '')
@@ -280,7 +391,7 @@
 					return
 				}
 				this.pendingRemove = node.id
-				this.setNotice('warn', '再次点击「确认移除」才会移除节点 ' + this.val(node.name) + '。')
+				this.setNotice('warn', '确认移除节点 ' + this.val(node.name) + '？这会断开它的连接、删除审批记录；如果它仍在运行，重连后会以「待批准」重新出现。再次点击「确认移除」才会执行。')
 			},
 			startEditTags(node) {
 				if (this.busy || this.tagsSaving) {
@@ -440,6 +551,10 @@
 		border-bottom: 1px solid #2D2D34;
 	}
 
+	.node-row-hover {
+		background-color: #2A2A31;
+	}
+
 	.col-head {
 		font-size: 11px;
 		color: #9A9AA2;
@@ -457,6 +572,13 @@
 		padding-right: 10px;
 	}
 
+	.node-meta {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		flex-shrink: 0;
+	}
+
 	.c-platform {
 		width: 76px;
 		padding-right: 8px;
@@ -464,6 +586,9 @@
 
 	.c-status {
 		width: 78px;
+		display: flex;
+		flex-direction: row;
+		align-items: center;
 	}
 
 	.c-last {
@@ -477,25 +602,36 @@
 
 	.c-actions {
 		width: 184px;
+		flex-shrink: 0;
 		display: flex;
 		flex-direction: row;
 		align-items: center;
 		justify-content: flex-end;
 	}
 
+	.meta-label {
+		display: none;
+		font-size: 10px;
+		color: #6B6B73;
+		margin-right: 3px;
+	}
+
 	.node-name-row {
+		display: flex;
 		flex-direction: row;
 		align-items: center;
 		flex-wrap: wrap;
 	}
 
 	.tag-chips {
+		display: flex;
 		flex-direction: row;
 		margin-left: 6px;
 		flex-wrap: wrap;
 	}
 
 	.tag-chip {
+		max-width: 100%;
 		background-color: rgba(71, 209, 125, 0.14);
 		border-radius: 4px;
 		padding: 1px 6px;
@@ -505,6 +641,7 @@
 	.tag-chip-text {
 		font-size: 10px;
 		color: #47D17D;
+		word-break: break-all;
 	}
 
 	.node-name {
@@ -529,6 +666,7 @@
 	}
 
 	.row-actions {
+		flex: 1;
 		display: flex;
 		flex-direction: row;
 		align-items: center;
@@ -555,6 +693,10 @@
 	.row-btn-text {
 		font-size: 11px;
 		color: #B9B9C2;
+	}
+
+	.row-btn-disabled {
+		opacity: 0.4;
 	}
 
 	.row-btn-danger {
@@ -626,5 +768,188 @@
 		color: #6B6B73;
 		line-height: 15px;
 		text-align: right;
+		margin-left: 6px;
+	}
+
+	/* ---------- 行展开详情 ---------- */
+
+	.node-detail {
+		display: flex;
+		flex-direction: column;
+		padding: 12px 10px 14px 10px;
+		background-color: #1C1C21;
+		border-bottom: 1px solid #2D2D34;
+	}
+
+	.detail-row {
+		display: flex;
+		flex-direction: row;
+		align-items: flex-start;
+		margin-bottom: 8px;
+	}
+
+	.detail-block {
+		display: flex;
+		flex-direction: column;
+		margin-bottom: 8px;
+	}
+
+	.detail-label {
+		width: 128px;
+		flex-shrink: 0;
+		font-size: 11px;
+		color: #9A9AA2;
+		line-height: 18px;
+		padding-right: 8px;
+	}
+
+	.detail-block .detail-label {
+		width: auto;
+		margin-bottom: 5px;
+	}
+
+	.detail-value {
+		flex: 1;
+		min-width: 0;
+		font-size: 12px;
+		color: #C9C9D1;
+		line-height: 18px;
+		word-break: break-all;
+	}
+
+	.detail-id {
+		color: #E8E8EC;
+		user-select: text;
+		-webkit-user-select: text;
+	}
+
+	.detail-chips {
+		display: flex;
+		flex-direction: row;
+		flex-wrap: wrap;
+	}
+
+	.detail-chip {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		max-width: 100%;
+		background-color: #2F2F36;
+		border: 1px solid #3A3A42;
+		border-radius: 5px;
+		padding: 2px 7px;
+		margin-right: 6px;
+		margin-bottom: 6px;
+	}
+
+	.detail-chip-text {
+		font-size: 11px;
+		color: #B9B9C2;
+		word-break: break-all;
+	}
+
+	.detail-chip-off {
+		background-color: #2A171A;
+		border-color: #7F1D1D;
+	}
+
+	.detail-chip-text-off {
+		color: #FCA5A5;
+	}
+
+	.detail-empty {
+		font-size: 12px;
+		color: #6B6B73;
+		line-height: 18px;
+	}
+
+	/* 最小窗口 720px 时内容区约 484px，宽表固定列已放不下：
+	   819px 及以下改成每行一张纵向卡片，动作按钮换到末行。 */
+	@media (max-width: 819px) {
+		.node-head {
+			display: none;
+		}
+
+		.node-item {
+			margin-bottom: 10px;
+			background-color: #1C1C21;
+			border: 1px solid #303038;
+			border-radius: 10px;
+		}
+
+		.node-row {
+			flex-direction: column;
+			align-items: stretch;
+			padding: 12px;
+			border-bottom: 0;
+		}
+
+		.c-name {
+			padding-right: 0;
+		}
+
+		.node-meta {
+			flex-wrap: wrap;
+			margin-top: 6px;
+		}
+
+		.c-platform,
+		.c-status,
+		.c-last,
+		.c-caps {
+			width: auto;
+			max-width: 100%;
+			min-width: 0;
+			padding-right: 0;
+			margin-right: 14px;
+			margin-top: 4px;
+		}
+
+		.meta-label {
+			display: inline;
+		}
+
+		.c-actions {
+			width: auto;
+			justify-content: flex-start;
+			margin-top: 10px;
+			padding-top: 8px;
+			border-top: 1px solid #2D2D34;
+		}
+
+		.row-actions {
+			justify-content: flex-start;
+		}
+
+		.row-btn {
+			margin-left: 0;
+			margin-right: 8px;
+		}
+
+		.row-hint-text {
+			text-align: left;
+			margin-left: 0;
+			margin-top: 4px;
+			width: 100%;
+		}
+
+		.node-detail {
+			border-top: 1px solid #2D2D34;
+			border-bottom: 0;
+		}
+
+		.detail-row {
+			flex-direction: column;
+		}
+
+		.detail-label {
+			width: auto;
+			margin-bottom: 2px;
+		}
+
+		.tag-edit {
+			margin-left: 10px;
+			margin-right: 10px;
+		}
 	}
 </style>

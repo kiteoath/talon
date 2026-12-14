@@ -143,6 +143,7 @@
 
 <script>
 	import { callHost, errorText, formatBytes, textOr } from '../lib/host'
+	import { hubLogEmptyText } from '../lib/hubModel'
 
 	export default {
 		data() {
@@ -190,10 +191,9 @@
 				return '还没有定位到日志文件'
 			},
 			emptyText() {
-				if (this.logs && this.logs.message) {
-					return this.logs.message
-				}
-				return '启动 Hub 后，这里会显示最新日志。'
+				// GetLogs 与 node 共用，空态文案可能写「启动节点后…」；hub 页
+				// 统一改写成 Hub 角色，不改后端共用方法。
+				return hubLogEmptyText(this.logs && this.logs.message)
 			},
 			currentLoading() {
 				return this.activeTab === 'audit' ? this.auditLoading : this.loading

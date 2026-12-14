@@ -72,7 +72,7 @@ func main() {
 	}
 
 	err = wails.Run(&options.App{
-		Title:            "Talon 设置",
+		Title:            windowTitle(cfg.role),
 		Width:            900,
 		Height:           640,
 		MinWidth:         720,
@@ -97,4 +97,13 @@ func defaultDataDir() string {
 		return wd
 	}
 	return "."
+}
+
+// windowTitle keeps the OS window title in sync with --role. The page shell
+// applies the same wording in-app; parseArgs has already validated the role.
+func windowTitle(role string) string {
+	if role == "hub" {
+		return "Talon Hub"
+	}
+	return "Talon 节点"
 }

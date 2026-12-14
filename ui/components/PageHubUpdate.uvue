@@ -112,7 +112,7 @@
 			<view v-if="updateResult" :class="['result', updateResult.ok ? 'result-ok' : 'result-error', 'mt-10']">
 				<text class="result-title">{{ updateResult.ok ? '更新完成' : '更新失败' }}</text>
 				<text class="result-msg">{{ val(updateResult.message) }}</text>
-				<text class="result-detail">版本：{{ val(updateResult.previous) }} → {{ val(updateResult.updated) }} · 节点重启：{{ updateResult.nodeRestarted ? '是' : '否' }}</text>
+				<text class="result-detail">版本：{{ val(updateResult.previous) }} → {{ val(updateResult.updated) }} · Hub 重启：{{ updateResult.nodeRestarted ? '是' : '否' }}</text>
 			</view>
 
 			<view class="btn-row">
@@ -127,7 +127,7 @@
 				<text class="modal-title">确认执行更新？</text>
 				<text class="modal-text">{{ confirmText }}</text>
 				<view class="modal-warn">
-					<text class="modal-warn-text">更新会下载新版本并替换 talon.exe，可能重启节点进程。此操作不可撤销。</text>
+					<text class="modal-warn-text">更新会下载新版本并替换 talon.exe，可能重启 Hub 进程。此操作不可撤销。</text>
 				</view>
 				<view class="modal-actions">
 					<view class="btn" hover-class="btn-hover" @click="cancelUpdate">
