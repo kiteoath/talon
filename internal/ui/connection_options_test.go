@@ -95,8 +95,8 @@ func TestSaveConnectionOptionsAndGetConnection(t *testing.T) {
 	if !res.OK {
 		t.Fatalf("SaveConnectionOptions failed: %s", res.Message)
 	}
-	if !strings.Contains(res.Message, "下次连接生效") {
-		t.Fatalf("message should mention next connection: %q", res.Message)
+	if !strings.Contains(res.Message, "重启节点后生效") {
+		t.Fatalf("message should mention reconnect/restart timing: %q", res.Message)
 	}
 	conn := c.GetConnection()
 	if conn.HubProxy != "http://127.0.0.1:7897" || conn.TLSMode != config.TLSModeInsecure || conn.AutoReconnect {

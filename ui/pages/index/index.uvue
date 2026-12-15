@@ -59,14 +59,20 @@
 						<view v-if="activeDraft" class="draft-bar">
 							<view class="draft-bar-text">
 								<view class="draft-dot"></view>
-								<text class="draft-title">有未保存的改动</text>
+								<text class="draft-title">{{ discardConfirm ? '放弃当前页未保存的改动？' : '有未保存的改动' }}</text>
 							</view>
 							<view class="draft-actions">
-								<view class="btn btn-primary draft-btn" hover-class="btn-hover" @click="saveActiveDraft">
+								<view v-if="!discardConfirm" class="btn btn-primary draft-btn" hover-class="btn-hover" @click="saveActiveDraft">
 									<text class="btn-text btn-text-dark">保存</text>
 								</view>
-								<view class="btn btn-ghost draft-btn draft-btn-gap" hover-class="btn-hover" @click="discardActiveDraft">
+								<view v-if="!discardConfirm" class="btn btn-ghost draft-btn draft-btn-gap" hover-class="btn-hover" @click="askDiscardActiveDraft">
 									<text class="btn-text">放弃</text>
+								</view>
+								<view v-if="discardConfirm" class="btn btn-ghost draft-btn" hover-class="btn-hover" @click="cancelDiscardActiveDraft">
+									<text class="btn-text">取消</text>
+								</view>
+								<view v-if="discardConfirm" class="btn btn-danger draft-btn draft-btn-gap" hover-class="btn-hover" @click="confirmDiscardActiveDraft">
+									<text class="btn-text btn-text-danger">确认放弃</text>
 								</view>
 							</view>
 						</view>
@@ -78,7 +84,7 @@
 						<PageAbout v-else-if="activePage === 'about'" />
 						<PagePlugins v-else-if="activePage === 'plugins'" />
 						<PageHubOverview v-else-if="activePage === 'hub-overview'" />
-						<PageHubNodes v-else-if="activePage === 'hub-nodes'" />
+						<PageHubNodes v-else-if="activePage === 'hub-nodes'" @navigate="switchPage" />
 						<PageHubConfig v-else-if="activePage === 'hub-config'" :draft="hubConfigDraft" :reload-token="hubConfigReloadToken" :save-token="hubConfigSaveToken" @draft-change="onHubConfigDraft" @draft-clear="onHubConfigDraftClear" />
 						<PageHubLogs v-else-if="activePage === 'hub-logs'" />
 						<PageHubUpdate v-else-if="activePage === 'hub-update'" />
@@ -145,7 +151,8 @@
 					connection: 0,
 					'hub-config': 0
 				},
-				reportedDirty: false
+				reportedDirty: false,
+				discardConfirm: false
 			}
 		},
 		computed: {
@@ -188,23 +195,7 @@
 				return '设置'
 			},
 			statusLabel() {
-				if (!this.overview) {
-					return this.overviewLoading ? '读取中' : '未连接'
-				}
-				const state = this.overview.state
-				if (state === 'online') {
-					return '已连接'
-				}
-				if (state === 'offline') {
-					return '未连接'
-				}
-				if (state === 'unconfigured') {
-					return '未配置'
-				}
-				if (state === 'pending') {
-					return '待确认'
-				}
-				return '状态未知'
+				return (this.overview && this.overview.stateLabel) || '状态未知'
 			},
 			statusClass() {
 				if (!this.overview) {
@@ -333,6 +324,7 @@
 			switchPage(key) {
 				// Deliberately no interception: a page with an unsaved draft is
 				// still reachable, and its banner offers save/discard there.
+				this.discardConfirm = false
 				this.activePage = key
 				if (key === 'overview') {
 					this.loadOverview()
@@ -340,10 +332,16 @@
 			},
 			onDraftChange(pageKey, draft) {
 				this.draftCache = setDraft(this.draftCache, pageKey, draft)
+				if (!hasDraft(this.draftCache, this.activePage)) {
+					this.discardConfirm = false
+				}
 				this.syncDirty()
 			},
 			onDraftClear(pageKey) {
 				this.draftCache = clearDraft(this.draftCache, pageKey)
+				if (pageKey === this.activePage) {
+					this.discardConfirm = false
+				}
 				this.syncDirty()
 			},
 			onConnectionDraft(draft) {
@@ -363,9 +361,24 @@
 				if (key !== 'connection' && key !== 'hub-config') {
 					return
 				}
+				this.discardConfirm = false
 				const tokens = Object.assign({}, this.saveTokens)
 				tokens[key] = (tokens[key] || 0) + 1
 				this.saveTokens = tokens
+			},
+			askDiscardActiveDraft() {
+				const key = this.activePage
+				if (key !== 'connection' && key !== 'hub-config') {
+					return
+				}
+				this.discardConfirm = true
+			},
+			cancelDiscardActiveDraft() {
+				this.discardConfirm = false
+			},
+			confirmDiscardActiveDraft() {
+				this.discardConfirm = false
+				this.discardActiveDraft()
 			},
 			discardActiveDraft() {
 				const key = this.activePage

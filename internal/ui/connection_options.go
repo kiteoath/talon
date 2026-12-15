@@ -62,6 +62,6 @@ func (c *Core) SaveConnectionOptions(hubProxy, tlsMode, tlsPin string, autoRecon
 	res.TLSMode = mode
 	res.TLSPin = values.TLSPin
 	res.AutoReconnect = values.AutoReconnect
-	res.Message = "连接选项已保存到 config.toml，下次连接生效。"
+	res.Message = "连接选项已保存到 config.toml；已连接的节点点「立即重连」或重启节点后生效。"
 	return res
 }

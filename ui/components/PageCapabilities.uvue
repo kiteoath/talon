@@ -21,7 +21,7 @@
 			<view class="card-head-row">
 				<view class="card-head-text">
 					<text class="card-title">能力列表</text>
-					<text class="card-sub">开关改动即时写入 config.toml；下一次调用立即生效，无需重启节点。</text>
+					<text class="card-sub">开关改动即时写入 config.toml；细则修改后点「保存」写入 config.toml。下一次调用立即生效，无需重启节点。</text>
 				</view>
 				<view class="badge badge-ok">
 					<text class="badge-text">{{ enabledCount }} / {{ caps.length }} 开启</text>
@@ -64,55 +64,84 @@
 			</view>
 		</view>
 
-		<view v-if="shellEnabled && (!loading || caps.length > 0)" class="card">
+		<view v-if="policyLoaded && shellEnabled && (!loading || caps.length > 0)" class="card">
 			<text class="card-title">shell.exec 细则</text>
 			<text class="card-sub">命令按前缀匹配；留空表示不限制，同时配置时黑名单优先。</text>
 
 			<view class="field">
 				<text class="field-label">命令白名单</text>
-				<textarea class="input textarea" :value="shellAllowText" placeholder="一行一个命令前缀，例如 echo" placeholder-style="color:#6B6B73" @input="onShellAllowInput" @blur="saveShellPolicy" />
+				<textarea class="input textarea" :value="shellAllowText" :disabled="busy !== ''" placeholder="一行一个命令前缀，例如 echo" placeholder-style="color:#6B6B73" @input="onShellAllowInput" />
 			</view>
 
 			<view class="field">
 				<text class="field-label">命令黑名单</text>
-				<textarea class="input textarea" :value="shellDenyText" placeholder="一行一个命令前缀，例如 rm" placeholder-style="color:#6B6B73" @input="onShellDenyInput" @blur="saveShellPolicy" />
+				<textarea class="input textarea" :value="shellDenyText" :disabled="busy !== ''" placeholder="一行一个命令前缀，例如 rm" placeholder-style="color:#6B6B73" @input="onShellDenyInput" />
 			</view>
 
 			<text class="field-hint">两者都空表示不限制；同时配置时黑名单优先。</text>
+			<view class="btn-row mt-10">
+				<view :class="['btn', 'btn-primary', busy !== '' ? 'btn-disabled' : '']" hover-class="btn-hover" @click="saveShellPolicy">
+					<text class="btn-text btn-text-dark">{{ busy === 'shell' ? '保存中…' : '保存' }}</text>
+				</view>
+			</view>
 		</view>
 
-		<view v-if="!loading || caps.length > 0" class="card">
+		<view v-if="policyLoaded && (!loading || caps.length > 0)" class="card">
 			<text class="card-title">fs.* 细则</text>
 			<text class="card-sub">限制 fs.read / fs.write / fs.list 只能访问这些路径前缀（含子路径，符号链接会先解析再判断）。</text>
 
 			<view class="field">
 				<text class="field-label">允许路径</text>
-				<textarea class="input textarea" :value="fsPathsText" placeholder="一行一个路径前缀，例如 C:\Projects\talon\tmp" placeholder-style="color:#6B6B73" @input="onFsPathsInput" @blur="saveFsPolicy" />
+				<textarea class="input textarea" :value="fsPathsText" :disabled="busy !== ''" placeholder="一行一个路径前缀，例如 C:\Projects\talon\tmp" placeholder-style="color:#6B6B73" @input="onFsPathsInput" />
 				<text class="field-hint">空表示不限制。</text>
+			</view>
+			<view class="btn-row mt-10">
+				<view :class="['btn', 'btn-primary', busy !== '' ? 'btn-disabled' : '']" hover-class="btn-hover" @click="saveFsPolicy">
+					<text class="btn-text btn-text-dark">{{ busy === 'fs' ? '保存中…' : '保存' }}</text>
+				</view>
 			</view>
 		</view>
 
-		<view v-if="!loading || caps.length > 0" class="card">
+		<view v-if="policyLoaded && (!loading || caps.length > 0)" class="card">
 			<text class="card-title">执行</text>
 
 			<view class="field">
 				<text class="field-label">超时上限（秒）</text>
-				<input class="input timeout-input" type="number" :value="timeoutText" placeholder="0" placeholder-style="color:#6B6B73" @input="onTimeoutInput" @blur="saveExecPolicy" />
+				<input class="input timeout-input" type="number" :value="timeoutText" :disabled="busy !== ''" placeholder="0" placeholder-style="color:#6B6B73" @input="onTimeoutInput" />
 				<text class="field-hint">0 表示使用默认值（shell.exec 默认 30 秒）。</text>
 			</view>
 
 			<view class="switch-row">
 				<view class="switch-text">
-					<text class="row-title">允许提权执行</text>
-					<text class="row-desc">允许 shell.exec 在提权上下文运行；默认关闭。</text>
+					<text class="row-title">允许以管理员权限执行（高风险）</text>
+					<text class="row-desc">允许 shell.exec 以管理员（Windows）/ root（Linux/macOS）权限运行；默认关闭。</text>
 				</view>
-				<switch :checked="!!policy.allowElevated" :disabled="busy !== ''" color="#4ADE80" @change="onElevatedChange" />
+				<switch :checked="!!policy.allowElevated" :disabled="busy !== '' || elevatedConfirm" color="#4ADE80" @change="onElevatedChange" />
+			</view>
+
+			<view v-if="elevatedConfirm" class="result result-warn mt-10">
+				<text class="result-title">确认允许提权执行？</text>
+				<text class="result-msg">开启后 Hub 可通过 shell.exec 以管理员/root 权限执行命令，确认开启？</text>
+				<view class="btn-row">
+					<view class="btn" hover-class="btn-hover" @click="cancelElevated">
+						<text class="btn-text">取消</text>
+					</view>
+					<view :class="['btn', 'btn-danger', 'btn-gap', busy !== '' ? 'btn-disabled' : '']" hover-class="btn-hover" @click="confirmElevated">
+						<text class="btn-text btn-text-danger">{{ busy === 'exec' ? '保存中…' : '确认开启' }}</text>
+					</view>
+				</view>
+			</view>
+
+			<view class="btn-row mt-10">
+				<view :class="['btn', 'btn-primary', busy !== '' ? 'btn-disabled' : '']" hover-class="btn-hover" @click="saveExecPolicy">
+					<text class="btn-text btn-text-dark">{{ busy === 'exec' ? '保存中…' : '保存' }}</text>
+				</view>
 			</view>
 		</view>
 
-		<view v-if="!loading || caps.length > 0" class="card">
+		<view v-if="policyLoaded && (!loading || caps.length > 0)" class="card">
 			<text class="card-title">说明</text>
-			<text class="legend-note">开关与细则改动会即时写入 {{ policy.configPath || 'config.toml' }}，不需要单独保存按钮。</text>
+			<text class="legend-note">开关改动即时写入 {{ policy.configPath || 'config.toml' }}；细则修改后点「保存」写入 {{ policy.configPath || 'config.toml' }}。</text>
 			<text class="legend-note">被禁用但当前正在运行的调用不会被打断；切换后下一次调用立即生效，无需重启节点。</text>
 			<text class="legend-note">Hub 侧只能额外禁用（不能开启）；Hub 禁用与本地禁用取并集，任一方禁用即视为禁用。</text>
 			<text class="legend-note">sys.info 是诊断能力，永远强制开启，配置里写了也会被忽略并记录警告。</text>
@@ -148,6 +177,8 @@
 				timeoutText: '0',
 				loading: true,
 				busy: '',
+				policyLoaded: false,
+				elevatedConfirm: false,
 				notice: '',
 				noticeOK: true,
 				error: ''
@@ -195,6 +226,8 @@
 				this.loading = true
 				this.error = ''
 				this.notice = ''
+				this.elevatedConfirm = false
+				this.policyLoaded = false
 				try {
 					const results = await Promise.all([
 						callHost('GetCapabilities'),
@@ -203,13 +236,16 @@
 					const list = results[0]
 					const p = results[1] || {}
 					this.caps = Array.isArray(list) ? list : []
-					this.applyPolicy(p)
-					if (p.ok === false && p.message) {
-						this.error = p.message
+					if (p.ok === false) {
+						this.error = p.message || '读取策略失败。'
+					} else {
+						this.applyPolicy(p)
+						this.policyLoaded = true
 					}
 				} catch (e) {
 					this.error = errorText(e)
 					this.caps = []
+					this.policyLoaded = false
 				} finally {
 					this.loading = false
 				}
@@ -324,6 +360,7 @@
 				if (this.busy) {
 					return
 				}
+				this.elevatedConfirm = false
 				this.busy = 'exec'
 				this.notice = ''
 				try {
@@ -336,19 +373,45 @@
 					this.busy = ''
 				}
 			},
-			async onElevatedChange(e) {
+			onElevatedChange(e) {
 				if (this.busy) {
 					return
 				}
 				const enabled = e && e.detail ? !!e.detail.value : false
+				if (enabled) {
+					this.policy = Object.assign({}, this.policy, { allowElevated: false })
+					this.elevatedConfirm = true
+					return
+				}
+				this.elevatedConfirm = false
+				this.persistElevated(false)
+			},
+			cancelElevated() {
+				this.elevatedConfirm = false
+			},
+			confirmElevated() {
+				if (this.busy) {
+					return
+				}
+				this.elevatedConfirm = false
+				this.persistElevated(true)
+			},
+			async persistElevated(enabled) {
+				if (this.busy) {
+					return
+				}
 				this.busy = 'exec'
 				this.notice = ''
 				try {
-					const r = await callHost('SaveExecPolicy', this.parsedTimeout(), enabled)
-					this.applyResult(r, enabled ? '已允许提权执行。' : '已关闭提权执行。')
+					const r = await callHost('SaveExecPolicy', this.parsedTimeout(), !!enabled)
+					const ok = this.applyResult(r, enabled ? '已允许以管理员权限执行。' : '已关闭以管理员权限执行。')
+					if (!ok) {
+						this.policy = Object.assign({}, this.policy)
+					}
 				} catch (err) {
 					this.noticeOK = false
 					this.notice = errorText(err)
+					this.policy = Object.assign({}, this.policy)
 				} finally {
 					this.busy = ''
 				}

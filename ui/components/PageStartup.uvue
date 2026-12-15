@@ -44,7 +44,7 @@
 			<view class="card-head-row">
 				<view class="card-head-text">
 					<text class="card-title">启动策略</text>
-					<text class="card-sub">启动行为与自动恢复；改动即时写入 config.toml。</text>
+					<text class="card-sub">启动行为与自动恢复；点「保存」后写入 config.toml，下次启动生效。</text>
 				</view>
 			</view>
 
@@ -83,7 +83,7 @@
 					<text class="row-desc">0 表示不暂停；暂停后 sys.info 仍可唤醒。</text>
 				</view>
 				<view class="policy-input-wrap">
-					<input class="input policy-input" type="number" :value="idleText" :disabled="busy !== ''" placeholder="0" placeholder-style="color:#6B6B73" @input="onIdleInput" @blur="saveIdle" @confirm="saveIdle" />
+					<input class="input policy-input" type="number" :value="idleText" :disabled="busy !== ''" placeholder="0" placeholder-style="color:#6B6B73" @input="onIdleInput" />
 					<text class="policy-unit">分钟</text>
 				</view>
 			</view>
@@ -94,12 +94,18 @@
 					<text class="row-desc">0-300，开机后延迟启动。</text>
 				</view>
 				<view class="policy-input-wrap">
-					<input class="input policy-input" type="number" :value="delayText" :disabled="busy !== ''" placeholder="0" placeholder-style="color:#6B6B73" @input="onDelayInput" @blur="saveDelay" @confirm="saveDelay" />
+					<input class="input policy-input" type="number" :value="delayText" :disabled="busy !== ''" placeholder="0" placeholder-style="color:#6B6B73" @input="onDelayInput" />
 					<text class="policy-unit">秒</text>
 				</view>
 			</view>
 
-			<text class="tiny dim mt-6">以上改动即时写入 config.toml，下次启动生效。</text>
+			<view class="btn-row mt-10">
+				<view :class="['btn', 'btn-primary', busy === 'policy' ? 'btn-disabled' : '']" hover-class="btn-hover" @click="saveStartupPolicy">
+					<text class="btn-text btn-text-dark">{{ busy === 'policy' ? '保存中…' : '保存' }}</text>
+				</view>
+			</view>
+
+			<text class="tiny dim mt-6">以上改动点「保存」后写入 config.toml，下次启动生效。</text>
 		</view>
 
 		<view class="card">
@@ -428,11 +434,8 @@
 			onDelayInput(e) {
 				this.delayText = e && e.detail ? String(e.detail.value || '') : ''
 			},
-			saveIdle() {
-				return this.applyPolicy(!!this.info.crashRestart, this.idleValue(), this.info.startupDelaySeconds, true)
-			},
-			saveDelay() {
-				return this.applyPolicy(!!this.info.crashRestart, this.info.idlePauseMinutes, this.delayValue(), true)
+			saveStartupPolicy() {
+				return this.applyPolicy(!!this.info.crashRestart, this.idleValue(), this.delayValue(), true)
 			},
 			onCrashRestart(e) {
 				if (!this.info.crashRestartSupported || this.busy) {

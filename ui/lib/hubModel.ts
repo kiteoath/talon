@@ -150,6 +150,32 @@ export function overviewHasProblem(info) {
 }
 
 /**
+ * Why the hub node list is empty even though the hub is running.
+ *
+ * ListNodes() returns running=true with an empty Nodes slice and a Message for
+ * both a genuinely empty hub and a failed read (missing token or /nodes error).
+ * Only the latter has a message that does not describe the empty state; the
+ * page must show that reason instead of "还没有节点接入".
+ *
+ * @param {{running?: boolean, nodes?: any[], message?: string}|null} list
+ * @returns {string} the error reason, or '' when this is a real empty list
+ */
+export function nodeListProblem(list) {
+	if (!list || !list.running) {
+		return ''
+	}
+	const nodes = Array.isArray(list.nodes) ? list.nodes : []
+	if (nodes.length > 0) {
+		return ''
+	}
+	const message = String(list.message === null || list.message === undefined ? '' : list.message).trim()
+	if (message === '' || message.indexOf('还没有节点') >= 0) {
+		return ''
+	}
+	return message
+}
+
+/**
  * Wording shown for the hub config's "上次保存" row.
  *
  * GetHubConfig reports the config.toml mtime as last_saved_at (empty when the

@@ -188,14 +188,14 @@ func (p *Policy) Check(action string, params map[string]any) error {
 		return nil
 	}
 	if disabled := disabledCapForAction(p, action); disabled != "" {
-		return deniedf("capability %q is disabled by local policy", disabled)
+		return deniedf("能力「%s」已被本机策略禁用", disabled)
 	}
 
 	switch action {
 	case "shell.exec":
 		command, _ := stringParam(params, "command")
 		if elevated, _ := boolParam(params, "elevated"); elevated && !p.AllowElevated {
-			return deniedf("elevated shell.exec is not allowed by local policy")
+			return deniedf("本机策略未允许提权执行 shell.exec")
 		}
 		trimmed := strings.TrimSpace(command)
 		for _, prefix := range p.DenyShell {
@@ -203,7 +203,7 @@ func (p *Policy) Check(action string, params map[string]any) error {
 				continue
 			}
 			if strings.HasPrefix(trimmed, prefix) {
-				return deniedf("command %q is denied by shell_denylist", trimmed)
+				return deniedf("命令「%s」匹配黑名单，已被拒绝", trimmed)
 			}
 		}
 		allowed := false
@@ -219,7 +219,7 @@ func (p *Policy) Check(action string, params map[string]any) error {
 			}
 		}
 		if hasAllow && !allowed {
-			return deniedf("command %q is not in shell_allowlist", trimmed)
+			return deniedf("命令「%s」不在允许列表中", trimmed)
 		}
 	case "fs.read", "fs.write", "fs.list":
 		path, _ := stringParam(params, "path")
@@ -243,7 +243,7 @@ func (p *Policy) Check(action string, params map[string]any) error {
 		}
 		resolved, err := resolvePolicyPath(path)
 		if err != nil {
-			return deniedf("path %q is outside fs_allow_paths", path)
+			return deniedf("路径「%s」不在 fs.* 允许路径中", path)
 		}
 		for _, root := range p.FsPaths {
 			if root == "" {
@@ -257,7 +257,7 @@ func (p *Policy) Check(action string, params map[string]any) error {
 				return nil
 			}
 		}
-		return deniedf("path %q is outside fs_allow_paths", resolved)
+		return deniedf("路径「%s」不在 fs.* 允许路径中", resolved)
 	}
 	return nil
 }

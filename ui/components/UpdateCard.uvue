@@ -1,5 +1,9 @@
 <template>
-	<view class="card update-card">
+	<view class="update-card-wrap">
+		<ErrorCard v-if="error" :message="error" :on-retry="loadAll" />
+		<LoadingCard v-if="!loaded && !error" />
+
+		<view v-if="loaded" class="card update-card">
 		<view class="card-head-row">
 			<view class="card-head-text">
 				<text class="card-title">更新</text>
@@ -9,8 +13,6 @@
 				<text class="badge-text">{{ updateBadge }}</text>
 			</view>
 		</view>
-
-		<ErrorCard v-if="error" :message="error" :on-retry="loadAll" />
 
 		<view v-if="notice" :class="['result', noticeTone]">
 			<text class="result-msg">{{ notice }}</text>
@@ -26,7 +28,7 @@
 			<view
 				v-for="opt in mirrorOptions"
 				:key="opt.name"
-				:class="['seg-item', opt.current ? 'seg-item-active' : '']"
+				:class="['seg-item', opt.current ? 'seg-item-active' : '', optionsBusy !== '' ? 'btn-disabled' : '']"
 				hover-class="seg-hover"
 				@click="selectMirror(opt.name)"
 			>
@@ -40,7 +42,7 @@
 			<view
 				v-for="opt in channelOptions"
 				:key="opt.name"
-				:class="['seg-item', opt.current ? 'seg-item-active' : '']"
+				:class="['seg-item', opt.current ? 'seg-item-active' : '', optionsBusy !== '' ? 'btn-disabled' : '']"
 				hover-class="seg-hover"
 				@click="selectChannel(opt.name)"
 			>
@@ -54,13 +56,13 @@
 				<text class="row-title">自动检查</text>
 				<text class="row-desc">启动后 30 秒检查一次，有新版只提示不自动装。</text>
 			</view>
-			<switch :checked="!!autoCheckUpdate" :disabled="optionsBusy !== ''" color="#4ADE80" @change="onAutoCheck" />
+			<switch :checked="!!autoCheckUpdate" :disabled="!loaded || optionsBusy !== ''" color="#4ADE80" @change="onAutoCheck" />
 		</view>
 		<text class="field-hint">更新源、渠道与自动检查改动即时写入 config.toml，下次启动生效。</text>
 
 		<view class="btn-row mt-10">
 			<view :class="['btn', 'btn-primary', checking ? 'btn-disabled' : '']" hover-class="btn-hover" @click="checkUpdate">
-				<text class="btn-text btn-text-dark">{{ checking ? '检查中…' : '检查更新' }}</text>
+				<text class="btn-text btn-text-dark">{{ checking ? '检查中…' : '检查 Talon 更新' }}</text>
 			</view>
 			<view :class="['btn', 'btn-danger', 'btn-gap', (!canApply || applying || checking) ? 'btn-disabled' : '']" hover-class="btn-hover" @click="askUpdate">
 				<text class="btn-text btn-text-danger">{{ applying ? '更新中…' : '执行更新' }}</text>
@@ -126,15 +128,18 @@
 				</view>
 			</view>
 		</view>
+		</view>
 	</view>
 </template>
 
 <script>
 	import { callHost, errorText, textOr } from '../lib/host'
+	import LoadingCard from './LoadingCard.uvue'
 	import ErrorCard from './ErrorCard.uvue'
 
 	export default {
 		components: {
+			LoadingCard,
 			ErrorCard
 		},
 		data() {
@@ -145,6 +150,7 @@
 				channel: 'stable',
 				channelOptions: [],
 				autoCheckUpdate: true,
+				loaded: false,
 				optionsBusy: '',
 				checking: false,
 				applying: false,
@@ -223,25 +229,19 @@
 			},
 			async loadAll() {
 				this.error = ''
+				this.loaded = false
 				try {
 					const v = await callHost('GetVersion')
 					this.currentVersion = v && v.current ? String(v.current) : ''
-				} catch (e) {
-					this.error = errorText(e)
-				}
-				try {
 					this.applyMirror(await callHost('GetUpdateMirror'))
-				} catch (e) {
-					this.error = errorText(e)
-				}
-				try {
 					this.applyOptions(await callHost('GetUpdateOptions'))
+					this.loaded = true
 				} catch (e) {
 					this.error = errorText(e)
 				}
 			},
 			async selectMirror(name) {
-				if (this.optionsBusy !== '') {
+				if (!this.loaded || this.optionsBusy !== '') {
 					return
 				}
 				this.optionsBusy = 'mirror'
@@ -264,7 +264,7 @@
 				}
 			},
 			async selectChannel(name) {
-				if (this.optionsBusy !== '') {
+				if (!this.loaded || this.optionsBusy !== '') {
 					return
 				}
 				this.optionsBusy = 'channel'
@@ -273,7 +273,9 @@
 					const r = await callHost('SaveUpdateOptions', this.autoCheckUpdate, name)
 					this.applyOptions(r)
 					if (r && r.ok) {
-						this.notice = r.message || '已保存更新渠道。'
+						this.updateInfo = null
+						this.updateResult = null
+						this.notice = '已保存更新渠道，请重新检查更新。'
 						this.noticeTone = 'result-ok'
 					} else {
 						this.notice = (r && r.message) || '保存失败：后端没有确认新的更新渠道。'
@@ -287,7 +289,7 @@
 				}
 			},
 			async onAutoCheck(e) {
-				if (this.optionsBusy !== '') {
+				if (!this.loaded || this.optionsBusy !== '') {
 					return
 				}
 				const enabled = !!(e && e.detail && e.detail.value)

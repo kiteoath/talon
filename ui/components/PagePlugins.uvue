@@ -60,7 +60,7 @@
 					<text class="btn-text">{{ busy === 'stop' ? '停止中…' : '停止 daemon' }}</text>
 				</view>
 				<view :class="['btn', 'btn-ghost', 'btn-gap', actionDisabled ? 'btn-disabled' : '']" hover-class="btn-hover" @click="checkUpdate">
-					<text class="btn-text">{{ busy === 'update' ? '检查中…' : '检查更新' }}</text>
+					<text class="btn-text">{{ busy === 'update' ? '检查中…' : '检查 cua-driver 更新' }}</text>
 				</view>
 			</view>
 			<text class="field-hint">启动 / 停止只管理本机 cua-driver daemon；未安装时三个操作都不可用。</text>
@@ -113,7 +113,7 @@
 				</view>
 				<view class="browser-head-buttons">
 					<view :class="['btn', 'btn-ghost', 'head-refresh', browserBusyAny ? 'btn-disabled' : '']" hover-class="btn-hover" @click="checkBrowserUpdates">
-						<text class="btn-text head-refresh-text">{{ browserUpdateBusy ? '检查中…' : '检查更新' }}</text>
+						<text class="btn-text head-refresh-text">{{ browserUpdateBusy ? '检查中…' : '检查浏览器运行时更新' }}</text>
 					</view>
 					<view :class="['btn', 'btn-ghost', 'head-refresh', browserBusyAny ? 'btn-disabled' : '']" hover-class="btn-hover" @click="loadBrowser">
 						<text class="btn-text head-refresh-text">{{ browserLoading ? '刷新中…' : '刷新' }}</text>
@@ -151,12 +151,8 @@
 							<text v-if="opt.key === 'auto'" :class="['runtime-path', 'mono', opt.hasPath ? '' : 'runtime-muted']">{{ opt.autoLabel }}</text>
 							<view v-else class="runtime-status-row">
 								<text :class="['runtime-status', opt.tone]">{{ opt.statusLabel }}</text>
-								<view v-if="opt.upgrade" class="badge badge-warn upgrade-badge">
-									<text class="badge-text">可升级</text>
-								</view>
 							</view>
 							<text v-if="opt.path" class="runtime-path mono">{{ opt.path }}</text>
-							<text v-if="opt.upgrade && opt.latestVersion" class="plugin-sub runtime-latest">最新 {{ opt.latestVersion }}</text>
 							<text v-if="opt.sourceLabel" class="plugin-sub runtime-source">{{ opt.sourceLabel }}</text>
 						</view>
 						<view v-if="opt.downloadable" :class="['mini-btn', 'runtime-download', browserBusyAny ? 'btn-disabled' : '']" hover-class="btn-hover" @click="downloadRuntime(opt.runtime)">

@@ -229,12 +229,12 @@
 		<view v-if="showUninstall2" class="modal-mask">
 			<view class="modal-card">
 				<text class="modal-title">再次确认卸载</text>
-				<text class="modal-text">请输入节点名或 DELETE 以确认卸载。{{ purgeData ? '将同时删除 config.toml 与 logs/。' : '将保留 config.toml 与 logs/。' }}</text>
+				<text class="modal-text">{{ nodeNameText ? '请输入节点名或 DELETE 以确认卸载。' : '请输入 DELETE 以确认卸载。' }}{{ purgeData ? '将同时删除 config.toml 与 logs/。' : '将保留 config.toml 与 logs/。' }}</text>
 				<view class="modal-warn">
 					<text class="modal-warn-text">卸载脚本会停止节点并删除程序文件，设置窗口可能随后被关闭。需要输入：{{ uninstallExpectedHint }}</text>
 				</view>
 				<view class="input-row mt-10">
-					<input class="input input-grow" :value="uninstallInput" placeholder="输入节点名或 DELETE" placeholder-style="color:#6B6B73" @input="onUninstallInput" />
+					<input class="input input-grow" :value="uninstallInput" :placeholder="nodeNameText ? '输入节点名或 DELETE' : '输入 DELETE'" placeholder-style="color:#6B6B73" @input="onUninstallInput" />
 				</view>
 				<text v-if="uninstallConfirmError" class="danger-error">{{ uninstallConfirmError }}</text>
 				<view class="modal-actions">
@@ -348,6 +348,9 @@
 			uninstallExpectedHint() {
 				const name = String(this.nodeName || '').trim()
 				return name ? (name + ' 或 DELETE') : 'DELETE'
+			},
+			nodeNameText() {
+				return String(this.nodeName || '').trim()
 			}
 		},
 		mounted() {
@@ -435,7 +438,9 @@
 				const matchesName = name !== '' && typed === name
 				const matchesDelete = typed.toUpperCase() === 'DELETE'
 				if (!matchesName && !matchesDelete) {
-					this.uninstallConfirmError = '输入不匹配：请输入节点名（' + (name || '未配置') + '）或 DELETE。'
+					this.uninstallConfirmError = name === ''
+						? '输入不匹配：未配置节点名，请输入 DELETE。'
+						: '输入不匹配：请输入节点名（' + name + '）或 DELETE。'
 					return
 				}
 				this.uninstallBusy = true

@@ -149,7 +149,7 @@ func (c *Core) GetOverview() Overview {
 	}
 	if cfgErr != nil {
 		out.State = "unknown"
-		out.StateLabel = "配置不可读"
+		out.StateLabel = "状态未知"
 		out.StatusDetail = "读取 config.toml 失败：" + cfgErr.Error()
 		return out
 	}
@@ -189,7 +189,7 @@ func (c *Core) GetOverview() Overview {
 		switch {
 		case logID != "" && logConnected:
 			out.State = "online"
-			out.StateLabel = "已连接"
+			out.StateLabel = "在线"
 			out.StatusDetail = "远程 Hub " + out.HubURL + "：日志显示最近一次连接成功。"
 		case !logTime.IsZero():
 			out.State = "offline"
@@ -253,7 +253,7 @@ func (c *Core) GetOverview() Overview {
 	if rec.Status == "pending" {
 		out.State = "pending"
 		out.StateLabel = "待批准"
-		out.StatusDetail = "节点已连上 Hub，等待在 Hub 上批准。"
+		out.StatusDetail = "节点已连上 Hub，请在 Hub 的「节点」页批准。"
 		out.LastSeenLabel = "最近心跳"
 		return out
 	}
@@ -477,7 +477,7 @@ func (c *Core) SaveConnection(hub, token, name string) SaveResult {
 	res.OK = true
 	// 待配置的节点会轮询 config.toml 并自动开始连接；已连接的节点当前不会热
 	// 重连，所以提示仍然保留「重启」这一半。
-	const saved = "未配置的节点会自动读取并连接；已连接的节点需重启 `talon node` 后生效。"
+	const saved = "保存后：未连接的节点会自动开始连接；已连接的节点点「立即重连」或重启节点后生效。"
 	if effective != token {
 		res.Message = "已保存到 config.toml（令牌沿用原有值）。" + saved
 	} else {

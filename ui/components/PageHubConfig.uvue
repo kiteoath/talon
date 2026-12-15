@@ -22,7 +22,7 @@
 		<view class="card">
 			<view class="card-head-row">
 				<view class="card-head-text">
-					<text class="card-title">令牌</text>
+					<text class="card-title">令牌（即时保存）</text>
 					<text class="card-sub">节点用这枚令牌连接 Hub</text>
 				</view>
 				<view :class="['badge', info.tokenConfigured ? 'badge-ok' : 'badge-warn']">
@@ -93,7 +93,7 @@
 		</view>
 
 		<view class="card">
-			<text class="card-title">网络与路径</text>
+			<text class="card-title">网络与路径（只读）</text>
 			<view class="kv">
 				<text class="label">端口</text>
 				<view class="value-row">
@@ -130,8 +130,8 @@
 		</view>
 
 		<view class="card">
-			<text class="card-title">防护参数</text>
-			<text class="card-sub">改完后保存到 config.toml；阈值、窗口、封禁时长需重启 Hub 生效。</text>
+			<text class="card-title">防护参数（点保存生效）</text>
+			<text class="card-sub">改完后点页面下方「保存」写入 config.toml；阈值、窗口、封禁时长需重启 Hub 生效。</text>
 
 			<view class="field">
 				<text class="field-label">失败阈值</text>
@@ -183,7 +183,7 @@
 		<view class="card">
 			<view class="card-head-row">
 				<view class="card-head-text">
-					<text class="card-title">本机浏览器</text>
+					<text class="card-title">本机浏览器（运行时即时保存；路径与代理点保存生效）</text>
 					<text class="card-sub">Hub 内置 local 节点执行 browser.cdp / browser.ensure 时使用的浏览器运行时</text>
 				</view>
 				<view class="browser-head-actions">
@@ -268,7 +268,9 @@
 	import LoadingCard from './LoadingCard.uvue'
 	import ErrorCard from './ErrorCard.uvue'
 
-	const HUB_DRAFT_FIELDS = ['threshold', 'failWindow', 'lockout', 'proxies']
+	const HUB_FIELDS = ['threshold', 'failWindow', 'lockout', 'proxies']
+	const BROWSER_FIELDS = ['browserProfileDir', 'browserProxy']
+	const HUB_DRAFT_FIELDS = HUB_FIELDS.concat(BROWSER_FIELDS)
 
 	export default {
 		components: {
@@ -294,6 +296,7 @@
 		watch: {
 			reloadToken() {
 				this.load(false)
+				this.loadBrowser(false)
 			},
 			saveToken() {
 				this.save()
@@ -311,6 +314,7 @@
 				lockout: '',
 				proxies: '',
 				browserInfo: {},
+				browserLoaded: false,
 				browserProfileDir: '',
 				browserProxy: '',
 				browserLoading: false,
@@ -331,7 +335,9 @@
 					threshold: '',
 					failWindow: '',
 					lockout: '',
-					proxies: ''
+					proxies: '',
+					browserProfileDir: '',
+					browserProxy: ''
 				},
 				tokenRevealed: false,
 				tokenConfirm: false,
@@ -487,9 +493,9 @@
 						lockout: data.lockout || '',
 						proxies: Array.isArray(data.trustedProxies) ? data.trustedProxies.join(', ') : ''
 					}
-					this.baseline = loaded
+					this.baseline = Object.assign({}, this.baseline, loaded)
 					this.snapshot = Object.assign({}, loaded)
-					const merged = useDraft && this.draft ? mergeDraft(loaded, this.draft, HUB_DRAFT_FIELDS) : loaded
+					const merged = useDraft && this.draft ? mergeDraft(loaded, this.draft, HUB_FIELDS) : loaded
 					this.threshold = merged.threshold
 					this.failWindow = merged.failWindow
 					this.lockout = merged.lockout
@@ -508,10 +514,15 @@
 					threshold: this.threshold,
 					failWindow: this.failWindow,
 					lockout: this.lockout,
-					proxies: this.proxies
+					proxies: this.proxies,
+					browserProfileDir: this.browserProfileDir,
+					browserProxy: this.browserProxy
 				}
 			},
 			syncDraft() {
+				if (!this.loaded || !this.browserLoaded) {
+					return
+				}
 				const draft = diffDraft(this.baseline, this.currentFields(), HUB_DRAFT_FIELDS)
 				this.$emit('draft-change', draft)
 			},
@@ -549,17 +560,23 @@
 					message: message || ''
 				}
 			},
-			applyBrowser(r) {
+			markBrowserSaved(r) {
 				const data = r || {}
 				this.browserInfo = data
 				this.browserProfileDir = textOr(data.profileDir, '')
 				this.browserProxy = textOr(data.proxy, '')
+				this.baseline = Object.assign({}, this.baseline, {
+					browserProfileDir: this.browserProfileDir,
+					browserProxy: this.browserProxy
+				})
+				this.syncDraft()
 			},
 			browserSaveOK(r) {
 				const message = r && r.message ? String(r.message) : ''
 				return message.indexOf('已保存') === 0
 			},
-			async loadBrowser() {
+			async loadBrowser(applyDraft) {
+				const useDraft = applyDraft !== false
 				if (this.browserLoading || this.browserBusy !== '') {
 					return
 				}
@@ -567,18 +584,31 @@
 				this.browserError = ''
 				try {
 					const r = await callHost('GetBrowserSettings')
-					this.applyBrowser(r)
+					const data = r || {}
+					this.browserInfo = data
+					const loaded = {
+						browserProfileDir: textOr(data.profileDir, ''),
+						browserProxy: textOr(data.proxy, '')
+					}
+					this.baseline = Object.assign({}, this.baseline, loaded)
+					const merged = useDraft && this.draft ? mergeDraft(loaded, this.draft, BROWSER_FIELDS) : loaded
+					this.browserProfileDir = merged.browserProfileDir
+					this.browserProxy = merged.browserProxy
 				} catch (e) {
 					this.browserError = errorText(e)
 				} finally {
 					this.browserLoading = false
+					this.browserLoaded = true
+					this.syncDraft()
 				}
 			},
 			onBrowserProfileDirInput(e) {
 				this.browserProfileDir = e && e.detail ? e.detail.value : ''
+				this.syncDraft()
 			},
 			onBrowserProxyInput(e) {
 				this.browserProxy = e && e.detail ? e.detail.value : ''
+				this.syncDraft()
 			},
 			isBrowserRuntimeSelected(runtime) {
 				return textOr(this.browserInfo.runtime, '') === runtime
@@ -592,11 +622,13 @@
 				this.clearBrowserNotice()
 				try {
 					const executable = textOr(this.browserInfo.executable, '')
-					const profileDir = textOr(this.browserInfo.profileDir, '')
-					const proxy = textOr(this.browserInfo.proxy, '')
+					const profileDir = String(this.browserProfileDir || '').trim()
+					const proxy = String(this.browserProxy || '').trim()
 					const r = await callHost('SaveBrowserSettings', executable, runtime, profileDir, proxy)
 					const ok = this.browserSaveOK(r)
-					this.applyBrowser(r)
+					if (ok) {
+						this.markBrowserSaved(r)
+					}
 					const message = r && r.message ? String(r.message) : ''
 					this.setBrowserNotice(
 						ok ? 'ok' : 'error',
@@ -622,12 +654,14 @@
 				try {
 					const executable = textOr(this.browserInfo.executable, '')
 					const runtime = textOr(this.browserInfo.runtime, '')
-					const proxy = textOr(this.browserInfo.proxy, '')
+					const proxy = String(this.browserProxy || '').trim()
 					const r = await callHost('SaveBrowserSettings', executable, runtime, target, proxy)
-					this.applyBrowser(r)
 					const returned = textOr(r && r.profileDir, '')
 					const rejected = target !== '' && returned === ''
 					const saved = this.browserSaveOK(r) && !rejected
+					if (saved) {
+						this.markBrowserSaved(r)
+					}
 					const message = r && r.message ? String(r.message) : ''
 					this.setBrowserNotice(
 						saved ? 'ok' : 'error',
@@ -654,10 +688,12 @@
 				try {
 					const executable = textOr(this.browserInfo.executable, '')
 					const runtime = textOr(this.browserInfo.runtime, '')
-					const proxy = textOr(this.browserInfo.proxy, '')
+					const proxy = String(this.browserProxy || '').trim()
 					const r = await callHost('SaveBrowserSettings', executable, runtime, '', proxy)
-					this.applyBrowser(r)
 					const ok = this.browserSaveOK(r)
+					if (ok) {
+						this.markBrowserSaved(r)
+					}
 					const message = r && r.message ? String(r.message) : ''
 					this.setBrowserNotice(
 						ok ? 'ok' : 'error',
@@ -683,12 +719,14 @@
 				try {
 					const executable = textOr(this.browserInfo.executable, '')
 					const runtime = textOr(this.browserInfo.runtime, '')
-					const profileDir = textOr(this.browserInfo.profileDir, '')
+					const profileDir = String(this.browserProfileDir || '').trim()
 					const r = await callHost('SaveBrowserSettings', executable, runtime, profileDir, target)
-					this.applyBrowser(r)
 					const returned = textOr(r && r.proxy, '')
 					const rejected = target !== '' && returned === ''
 					const saved = this.browserSaveOK(r) && !rejected
+					if (saved) {
+						this.markBrowserSaved(r)
+					}
 					const message = r && r.message ? String(r.message) : ''
 					this.setBrowserNotice(
 						saved ? 'ok' : 'error',
@@ -715,10 +753,12 @@
 				try {
 					const executable = textOr(this.browserInfo.executable, '')
 					const runtime = textOr(this.browserInfo.runtime, '')
-					const profileDir = textOr(this.browserInfo.profileDir, '')
+					const profileDir = String(this.browserProfileDir || '').trim()
 					const r = await callHost('SaveBrowserSettings', executable, runtime, profileDir, '')
-					this.applyBrowser(r)
 					const ok = this.browserSaveOK(r)
+					if (ok) {
+						this.markBrowserSaved(r)
+					}
 					const message = r && r.message ? String(r.message) : ''
 					this.setBrowserNotice(
 						ok ? 'ok' : 'error',
@@ -896,22 +936,51 @@
 				this.saving = true
 				this.error = ''
 				try {
-					const cfg = this.buildConfig()
-					const r = await callHost('SaveHubConfig', cfg)
-					if (r && r.ok) {
-						this.markSaved()
+					const hubDirty = diffDraft(this.baseline, this.currentFields(), HUB_FIELDS) !== null
+					const browserDirty = diffDraft(this.baseline, this.currentFields(), BROWSER_FIELDS) !== null
+					let hubMessage = ''
+					if (hubDirty || !browserDirty) {
+						const cfg = this.buildConfig()
+						const r = await callHost('SaveHubConfig', cfg)
+						if (!r || !r.ok) {
+							this.saveResult = {
+								ok: false,
+								title: '保存失败',
+								message: (r && r.message) || '后端没有返回保存结果。'
+							}
+							return
+						}
+						hubMessage = r.message || '配置已写入 config.toml。'
 						await this.load(false)
-						this.saveResult = {
-							ok: true,
-							title: '已保存',
-							message: r.message || '配置已写入 config.toml。'
+					}
+					if (browserDirty) {
+						const targetProfile = String(this.browserProfileDir || '').trim()
+						const targetProxy = String(this.browserProxy || '').trim()
+						const executable = textOr(this.browserInfo.executable, '')
+						const runtime = textOr(this.browserInfo.runtime, '')
+						const br = await callHost('SaveBrowserSettings', executable, runtime, targetProfile, targetProxy)
+						const profileRejected = targetProfile !== '' && textOr(br && br.profileDir, '') === ''
+						const proxyRejected = targetProxy !== '' && textOr(br && br.proxy, '') === ''
+						const ok = this.browserSaveOK(br) && !profileRejected && !proxyRejected
+						if (!ok) {
+							const message = br && br.message ? String(br.message) : '浏览器设置保存失败。'
+							this.saveResult = {
+								ok: false,
+								title: '保存失败',
+								message: message
+							}
+							return
 						}
-					} else {
-						this.saveResult = {
-							ok: false,
-							title: '保存失败',
-							message: (r && r.message) || '后端没有返回保存结果。'
+						this.markBrowserSaved(br)
+						if (hubMessage === '') {
+							hubMessage = '浏览器设置已写入 config.toml。'
 						}
+					}
+					this.markSaved()
+					this.saveResult = {
+						ok: true,
+						title: '已保存',
+						message: hubMessage || '配置已写入 config.toml。'
 					}
 				} catch (e) {
 					this.saveResult = {

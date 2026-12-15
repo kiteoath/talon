@@ -27,7 +27,7 @@
 
 		<view class="card">
 			<text class="card-title">连接参数</text>
-			<text class="card-sub">保存后需要重启 `talon node` 才会使用新配置。</text>
+			<text class="card-sub">保存后：未连接的节点会自动开始连接；已连接的节点点「立即重连」或重启节点后生效。</text>
 
 			<view class="field">
 				<text class="field-label">Hub 地址</text>
@@ -44,43 +44,6 @@
 					</view>
 				</view>
 				<text class="field-hint">{{ nameHint }}</text>
-			</view>
-
-			<view class="field">
-				<view class="field-label-row">
-					<text class="field-label">标签</text>
-					<text class="field-label-count">{{ tags.length }} / {{ maxTags }}</text>
-				</view>
-				<view v-if="tags.length > 0" class="tag-list">
-					<view v-for="(tag, idx) in tags" :key="tag" class="tag-item">
-						<text class="tag-item-text">{{ tag }}</text>
-						<view class="tag-remove" hover-class="tag-remove-hover" @click="removeTag(idx)">
-							<text class="tag-remove-text">×</text>
-						</view>
-					</view>
-				</view>
-				<view v-if="tagInputOpen" class="tag-input-row">
-					<textarea class="input tag-input" :value="tagDraft" maxlength="300" placeholder="输入标签，回车或逗号确认；也可粘贴逗号/换行分隔的列表" placeholder-style="color:#6B6B73" @input="onTagInput" />
-					<view class="mini-btn tag-mini-btn" hover-class="btn-hover" @click="commitTagInput">
-						<text class="mini-btn-text">确认</text>
-					</view>
-					<view class="mini-btn tag-mini-btn" hover-class="btn-hover" @click="closeTagInput">
-						<text class="mini-btn-text">取消</text>
-					</view>
-				</view>
-				<view v-else-if="tags.length < maxTags" class="tag-add-row">
-					<view class="tag-add-btn" hover-class="tag-add-hover" @click="openTagInput">
-						<text class="tag-add-text">+ 添加标签</text>
-					</view>
-				</view>
-				<view v-if="recentTagOptions.length > 0" class="tag-recent">
-					<text class="tag-recent-label">最近用过</text>
-					<view v-for="(tag, hi) in recentTagOptions" :key="'h' + hi" class="tag-recent-chip" hover-class="tag-add-hover" @click="addRecentTag(tag)">
-						<text class="tag-recent-text">{{ tag }}</text>
-					</view>
-				</view>
-				<text v-if="tagError" class="field-error">{{ tagError }}</text>
-				<text class="field-hint">最多 {{ maxTags }} 个，每个最多 {{ maxTagLength }} 字；改动即时写入 config.toml，节点下次连接或重连时上报 Hub。</text>
 			</view>
 
 			<view class="field">
@@ -134,10 +97,47 @@
 		</view>
 
 		<view class="card">
+			<view class="field-label-row">
+				<text class="card-title">节点标签（即时保存）</text>
+				<text class="field-label-count">{{ tags.length }} / {{ maxTags }}</text>
+			</view>
+			<view v-if="tags.length > 0" class="tag-list">
+				<view v-for="(tag, idx) in tags" :key="tag" class="tag-item">
+					<text class="tag-item-text">{{ tag }}</text>
+					<view class="tag-remove" hover-class="tag-remove-hover" @click="removeTag(idx)">
+						<text class="tag-remove-text">×</text>
+					</view>
+				</view>
+			</view>
+			<view v-if="tagInputOpen" class="tag-input-row">
+				<textarea class="input tag-input" :value="tagDraft" maxlength="300" placeholder="输入标签，回车或逗号确认；也可粘贴逗号/换行分隔的列表" placeholder-style="color:#6B6B73" @input="onTagInput" />
+				<view class="mini-btn tag-mini-btn" hover-class="btn-hover" @click="commitTagInput">
+					<text class="mini-btn-text">确认</text>
+				</view>
+				<view class="mini-btn tag-mini-btn" hover-class="btn-hover" @click="closeTagInput">
+					<text class="mini-btn-text">取消</text>
+				</view>
+			</view>
+			<view v-else-if="tags.length < maxTags" class="tag-add-row">
+				<view class="tag-add-btn" hover-class="tag-add-hover" @click="openTagInput">
+					<text class="tag-add-text">+ 添加标签</text>
+				</view>
+			</view>
+			<view v-if="recentTagOptions.length > 0" class="tag-recent">
+				<text class="tag-recent-label">最近用过</text>
+				<view v-for="(tag, hi) in recentTagOptions" :key="'h' + hi" class="tag-recent-chip" hover-class="tag-add-hover" @click="addRecentTag(tag)">
+					<text class="tag-recent-text">{{ tag }}</text>
+				</view>
+			</view>
+			<text v-if="tagError" class="field-error">{{ tagError }}</text>
+			<text class="field-hint">最多 {{ maxTags }} 个，每个最多 {{ maxTagLength }} 字；改动即时写入 config.toml，节点下次连接或重连时上报 Hub。</text>
+		</view>
+
+		<view class="card">
 			<view class="options-head">
 				<view class="options-head-text">
-					<text class="card-title">连接选项</text>
-					<text class="card-sub">改动即时写入 config.toml，下次连接生效。</text>
+					<text class="card-title">连接选项（改动即时保存）</text>
+					<text class="card-sub">改动即时写入 config.toml；已连接的节点点「立即重连」或重启节点后生效。</text>
 				</view>
 				<view v-if="connected" :class="['btn', 'btn-ghost', optionsBusy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="reconnectNow">
 					<text class="btn-text">{{ optionsBusy === 'reconnect' ? '重连中…' : '立即重连' }}</text>
@@ -194,6 +194,21 @@
 		</view>
 
 		<text class="tiny dim">测试连接只做一次 WebSocket 握手，不会保存配置，也不会注册新节点。</text>
+
+		<view v-if="tlsInsecureConfirm" class="modal-mask">
+			<view class="modal-card">
+				<text class="modal-title">确认跳过证书校验？</text>
+				<text class="modal-text">将不再验证 Hub 证书，可能被中间人攻击。仅在可信测试环境使用。</text>
+				<view class="modal-actions">
+					<view class="btn" hover-class="btn-hover" @click="cancelTlsInsecure">
+						<text class="btn-text">取消</text>
+					</view>
+					<view class="btn btn-danger" hover-class="btn-hover" @click="confirmTlsInsecure">
+						<text class="btn-text btn-text-danger">确认跳过</text>
+					</view>
+				</view>
+			</view>
+		</view>
 		</view>
 	</view>
 </template>
@@ -294,7 +309,8 @@
 				optionsNotice: '',
 				optionsError: '',
 				optionsPending: false,
-				savedOptionsKey: ''
+				savedOptionsKey: '',
+				tlsInsecureConfirm: false
 			}
 		},
 		computed: {
@@ -323,7 +339,7 @@
 			tlsOptions() {
 				return [
 					{ value: 'strict', label: '严格验证' },
-					{ value: 'insecure', label: '允许自签' },
+					{ value: 'insecure', label: '跳过证书校验（不安全）' },
 					{ value: 'pin', label: '固定指纹' }
 				]
 			},
@@ -332,7 +348,7 @@
 			},
 			tlsHint() {
 				if (this.tlsMode === 'insecure') {
-					return '允许自签 = 不验证系统根证书与主机名，仅用于可信自签环境。'
+					return '跳过证书校验 = 不验证 Hub 证书与主机名，仅用于可信测试环境。'
 				}
 				return '严格验证 = 系统根证书并验证主机名（默认）。'
 			},
@@ -407,6 +423,7 @@
 					this.tlsMode = data.tlsMode === 'insecure' || data.tlsMode === 'pin' ? data.tlsMode : 'strict'
 					this.tlsPin = data.tlsPin || ''
 					this.autoReconnect = data.autoReconnect !== false
+					this.tlsInsecureConfirm = false
 					this.optionsError = ''
 					this.optionsNotice = ''
 					this.savedOptionsKey = this.buildOptionsKey(
@@ -617,7 +634,7 @@
 						)
 						if (nowKey === key) {
 							this.applyOptionsResult(r)
-							this.optionsNotice = r.message || '连接选项已保存到 config.toml，下次连接生效。'
+							this.optionsNotice = r.message || '连接选项已保存到 config.toml；已连接的节点点「立即重连」或重启节点后生效。'
 						} else {
 							pending = true
 							this.savedOptionsKey = this.buildOptionsKey(
@@ -671,12 +688,28 @@
 				if (this.optionsBusy === 'reconnect' || this.tlsMode === mode) {
 					return
 				}
+				if (mode === 'insecure') {
+					this.tlsInsecureConfirm = true
+					return
+				}
 				this.tlsMode = mode
 				this.clearOptionsMessages()
 				if (mode === 'pin' && this.tlsPin.trim() === '') {
 					this.optionsError = '固定指纹模式需要填写证书指纹（sha256:AB:CD:...）。'
 					return
 				}
+				this.saveOptions()
+			},
+			cancelTlsInsecure() {
+				this.tlsInsecureConfirm = false
+			},
+			confirmTlsInsecure() {
+				this.tlsInsecureConfirm = false
+				if (this.optionsBusy === 'reconnect' || this.tlsMode === 'insecure') {
+					return
+				}
+				this.tlsMode = 'insecure'
+				this.clearOptionsMessages()
 				this.saveOptions()
 			},
 			onTlsPinInput(e) {
@@ -712,7 +745,7 @@
 				try {
 					const r = await callHost('RestartService')
 					if (r && r.ok) {
-						this.optionsNotice = (r.message || '已发出重连命令。') + ' 下次连接生效。'
+						this.optionsNotice = (r.message || '已发出重启命令。') + ' 重启完成后生效，可在「概览」查看连接状态。'
 						this.loadConnected()
 					} else {
 						this.optionsError = (r && r.message) || '重连失败。'
@@ -747,11 +780,15 @@
 				if (this.busy) {
 					return
 				}
-				if (this.mode === 'pair' && this.pairCode.trim()) {
+				if (this.mode === 'pair') {
+					if (!this.pairCode.trim()) {
+						this.setResult('error', '缺少配对码', '请填写配对码，或切到「共享令牌」保存', '')
+						return
+					}
 					this.goPair()
-				} else {
-					this.goSave()
+					return
 				}
+				this.goSave()
 			},
 			onHubInput(e) {
 				this.hub = e && e.detail ? e.detail.value : ''
@@ -1174,5 +1211,53 @@
 		display: flex;
 		flex-direction: column;
 		padding-right: 16px;
+	}
+
+	.modal-mask {
+		position: fixed;
+		left: 0;
+		top: 0;
+		right: 0;
+		bottom: 0;
+		background-color: rgba(0, 0, 0, 0.68);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		z-index: 999;
+	}
+
+	.modal-card {
+		width: 400px;
+		max-width: 90%;
+		display: flex;
+		flex-direction: column;
+		padding: 20px;
+		border-radius: 14px;
+		background-color: #242428;
+		border: 1px solid #3A3A42;
+	}
+
+	.modal-title {
+		font-size: 18px;
+		font-weight: 700;
+		color: #E8E8EC;
+	}
+
+	.modal-text {
+		font-size: 13px;
+		color: #C9C9D1;
+		line-height: 20px;
+		margin-top: 8px;
+	}
+
+	.modal-actions {
+		display: flex;
+		flex-direction: row;
+		justify-content: flex-end;
+		margin-top: 18px;
+	}
+
+	.modal-actions .btn {
+		margin-left: 10px;
 	}
 </style>

@@ -168,7 +168,10 @@
 						<text class="audit-cell c-source mono">{{ val(entry.source) }}</text>
 						<text class="audit-cell c-action mono">{{ val(entry.action) }}</text>
 						<text class="audit-cell c-duration audit-num">{{ num(entry.duration_ms) }}</text>
-						<text :class="['audit-cell', 'c-result', isDenied(entry) ? 'audit-denied' : '']">{{ val(entry.result) }}</text>
+						<view class="audit-cell c-result">
+							<text :class="['audit-cell-text', isDenied(entry) ? 'audit-denied' : '']">{{ resultLabel(entry) }}</text>
+							<text v-if="resultReason(entry)" class="audit-result-reason">{{ resultReason(entry) }}</text>
+						</view>
 					</view>
 				</view>
 			</view>
@@ -293,7 +296,27 @@
 				return String(value)
 			},
 			isDenied(entry) {
-				return !!(entry && String(entry.result || '').indexOf('denied') === 0)
+				return !!(entry && String(entry.result || '').indexOf('denied:') === 0)
+			},
+			resultLabel(entry) {
+				const raw = entry && entry.result !== null && entry.result !== undefined ? String(entry.result).trim() : ''
+				if (raw === 'ok') {
+					return '成功'
+				}
+				if (raw.indexOf('exit ') === 0) {
+					return '退出码 ' + raw.slice(5).trim()
+				}
+				if (raw.indexOf('denied:') === 0) {
+					return '已拒绝'
+				}
+				return textOr(raw, '—')
+			},
+			resultReason(entry) {
+				const raw = entry && entry.result !== null && entry.result !== undefined ? String(entry.result).trim() : ''
+				if (raw.indexOf('denied:') === 0) {
+					return raw.slice(7).trim()
+				}
+				return ''
 			},
 			formatTime(value) {
 				if (!value) {
@@ -793,8 +816,23 @@
 		text-align: right;
 	}
 
+	.audit-cell-text {
+		font-size: 12px;
+		color: #B9B9C2;
+		line-height: 17px;
+		word-break: break-all;
+	}
+
 	.audit-denied {
 		color: #F87171;
 		font-weight: 600;
+	}
+
+	.audit-result-reason {
+		display: block;
+		font-size: 11px;
+		color: #9A9AA2;
+		line-height: 16px;
+		margin-top: 2px;
 	}
 </style>

@@ -2,7 +2,7 @@
 	<view class="card update-mirror-card">
 		<view class="update-mirror-head">
 			<view class="update-mirror-head-text">
-				<text class="card-title">更新源</text>
+				<text class="card-title">更新源（即时保存）</text>
 				<text class="card-sub">下载新版本时使用的源。GitHub 附件不限量，AtomGit 国内更快。</text>
 			</view>
 			<view :class="['badge', currentTone]">

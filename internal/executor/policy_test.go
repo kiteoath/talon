@@ -27,7 +27,7 @@ func TestPolicyDisabledCapability(t *testing.T) {
 	if err == nil {
 		t.Fatal("disabled shell.exec was allowed")
 	}
-	if err.Error() != `capability "shell.exec" is disabled by local policy` {
+	if err.Error() != `能力「shell.exec」已被本机策略禁用` {
 		t.Fatalf("error = %q", err.Error())
 	}
 	if err := p.Check("fs.read", map[string]any{"path": "/tmp/x"}); err != nil {
@@ -36,7 +36,7 @@ func TestPolicyDisabledCapability(t *testing.T) {
 	// process.manage covers the whole process.* family.
 	pp := &Policy{Disabled: map[string]bool{"process.manage": true}}
 	if err := pp.Check("process.start", map[string]any{"command": "x"}); err == nil ||
-		!strings.Contains(err.Error(), `"process.manage"`) {
+		!strings.Contains(err.Error(), "process.manage") {
 		t.Fatalf("process.start error = %v", err)
 	}
 }
@@ -95,7 +95,7 @@ func TestPolicyShellAllowlistDenylist(t *testing.T) {
 		t.Fatalf("leading whitespace bypassed allowlist: %v", err)
 	}
 	err := p.Check("shell.exec", map[string]any{"command": "dir"})
-	if err == nil || !strings.Contains(err.Error(), `command "dir" is not in shell_allowlist`) {
+	if err == nil || !strings.Contains(err.Error(), `命令「dir」不在允许列表中`) {
 		t.Fatalf("miss error = %v", err)
 	}
 	if strings.Contains(err.Error(), "otherprivate") || strings.Contains(err.Error(), "echo secret") {
@@ -103,7 +103,7 @@ func TestPolicyShellAllowlistDenylist(t *testing.T) {
 	}
 	// Denylist wins even when the allowlist matches.
 	denied := p.Check("shell.exec", map[string]any{"command": "echo secret value"})
-	if denied == nil || !strings.Contains(denied.Error(), "shell_denylist") {
+	if denied == nil || !strings.Contains(denied.Error(), "黑名单") {
 		t.Fatalf("deny priority error = %v", denied)
 	}
 	if strings.Contains(denied.Error(), "otherprivate") {
@@ -174,7 +174,7 @@ func TestPolicyFSPaths(t *testing.T) {
 		if err == nil {
 			t.Fatalf("%s %s was allowed", tc.action, tc.path)
 		}
-		if !strings.Contains(err.Error(), "is outside fs_allow_paths") {
+		if !strings.Contains(err.Error(), "不在 fs.* 允许路径中") {
 			t.Fatalf("%s %s error = %v", tc.action, tc.path, err)
 		}
 	}
@@ -193,7 +193,7 @@ func TestPolicyFSPaths(t *testing.T) {
 		if err == nil {
 			t.Fatal("symlink escape was allowed")
 		}
-		if !strings.Contains(err.Error(), "is outside fs_allow_paths") {
+		if !strings.Contains(err.Error(), "不在 fs.* 允许路径中") {
 			t.Fatalf("symlink error = %v", err)
 		}
 		if err := p.Check("fs.list", map[string]any{"path": link}); err == nil {
@@ -302,12 +302,12 @@ func TestRunPolicyDenialRecordsDeniedError(t *testing.T) {
 	if res.ExitCode != 1 {
 		t.Fatalf("exit code = %d", res.ExitCode)
 	}
-	if !strings.Contains(out.String(), `is disabled by local policy`) ||
+	if !strings.Contains(out.String(), `已被本机策略禁用`) ||
 		!strings.Contains(out.String(), `"error"`) {
 		t.Fatalf("sink output = %q", out.String())
 	}
 	label := ResultLabel(res, err)
-	if !strings.HasPrefix(label, "denied: capability ") {
+	if !strings.HasPrefix(label, "denied: 能力「fs.read」") {
 		t.Fatalf("audit label = %q", label)
 	}
 	if got := ResultLabel(Result{ExitCode: 0}, nil); got != "ok" {

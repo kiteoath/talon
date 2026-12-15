@@ -10,7 +10,8 @@ import {
 	splitCounts,
 	relativeTime,
 	hubLogEmptyText,
-	overviewHasProblem
+	overviewHasProblem,
+	nodeListProblem
 } from './hubModel.ts'
 
 test('nodeActions follows the pending/approved/rejected matrix', () => {
@@ -112,4 +113,23 @@ test('overviewHasProblem surfaces running-but-unreadable node stats', () => {
 	assert.equal(overviewHasProblem({ running: true, tokenConfigured: true, detail: 'Hub 正在运行，但读取 /nodes 失败：unauthorized' }), true)
 	assert.equal(overviewHasProblem({ running: true, tokenConfigured: true, detail: '无法连接 http://127.0.0.1:18790：refused' }), true)
 	assert.equal(overviewHasProblem(null), false)
+})
+
+test('nodeListProblem separates a failed node read from an empty hub', () => {
+	assert.equal(nodeListProblem(null), '')
+	assert.equal(nodeListProblem({ running: false, nodes: [], message: 'Hub 未运行' }), '')
+	assert.equal(nodeListProblem({ running: true, nodes: [{ id: 'n_1' }], message: '' }), '')
+	assert.equal(nodeListProblem({ running: true, nodes: [], message: '' }), '')
+	assert.equal(
+		nodeListProblem({ running: true, nodes: [], message: 'Hub 上还没有节点。启动 `talon node` 后会自动登记。' }),
+		''
+	)
+	assert.equal(
+		nodeListProblem({ running: true, nodes: [], message: 'config.toml 里没有 node_token，无法读取节点列表。' }),
+		'config.toml 里没有 node_token，无法读取节点列表。'
+	)
+	assert.equal(
+		nodeListProblem({ running: true, nodes: [], message: '读取节点失败：unauthorized' }),
+		'读取节点失败：unauthorized'
+	)
 })

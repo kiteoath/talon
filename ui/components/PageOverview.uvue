@@ -126,19 +126,6 @@
 				return this.overview || {}
 			},
 			badgeLabel() {
-				const state = this.ov.state
-				if (state === 'online') {
-					return '已连接'
-				}
-				if (state === 'offline') {
-					return '不可达'
-				}
-				if (state === 'unconfigured') {
-					return '未配置'
-				}
-				if (state === 'pending') {
-					return '待确认'
-				}
 				return this.ov.stateLabel || '状态未知'
 			},
 			toneClass() {

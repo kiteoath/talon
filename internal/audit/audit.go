@@ -28,7 +28,7 @@ type Entry struct {
 	Source   string    `json:"source"`      // e.g. "hub:n_927ed73ea832" or "local"
 	Action   string    `json:"action"`      // e.g. "shell.exec"
 	Duration int64     `json:"duration_ms"` // wall-clock duration in milliseconds
-	Result   string    `json:"result"`      // "ok" / "exit 1" / "denied: ..."
+	Result   string    `json:"result"`      // "ok" / "exit 1" / "denied: 中文原因"
 }
 
 // Dir returns <data-dir>/audit.

@@ -46,6 +46,16 @@
 			<text class="empty-sub">到「概览」页启动 Hub 后再刷新。</text>
 		</view>
 
+		<view v-else-if="nodes.length === 0 && listProblem" class="card empty">
+			<text class="empty-text">无法读取节点列表</text>
+			<text class="empty-sub">{{ listProblem }}</text>
+			<view class="btn-row mt-10">
+				<view class="btn btn-primary" hover-class="btn-hover" @click="goConfig">
+					<text class="btn-text btn-text-dark">去配置检查令牌</text>
+				</view>
+			</view>
+		</view>
+
 		<view v-else-if="nodes.length === 0" class="card empty">
 			<text class="empty-text">还没有节点接入</text>
 			<text class="empty-sub">{{ emptyText }}</text>
@@ -221,7 +231,7 @@
 
 <script>
 	import { callHost, errorText, textOr } from '../lib/host'
-	import { LOCAL_NODE_HINT, nodeActions, relativeTime, removeConfirmText, splitCounts } from '../lib/hubModel'
+	import { LOCAL_NODE_HINT, nodeActions, nodeListProblem, relativeTime, removeConfirmText, splitCounts } from '../lib/hubModel'
 	import LoadingCard from './LoadingCard.uvue'
 	import ErrorCard from './ErrorCard.uvue'
 
@@ -230,6 +240,7 @@
 			LoadingCard,
 			ErrorCard
 		},
+		emits: ['navigate'],
 		data() {
 			return {
 				list: {
@@ -270,6 +281,9 @@
 				}
 				return '启动 `talon node` 后会自动登记。'
 			},
+			listProblem() {
+				return nodeListProblem(this.list)
+			},
 			noticeClass() {
 				if (this.notice.tone === 'ok') {
 					return 'result-ok'
@@ -295,6 +309,9 @@
 		methods: {
 			val(value) {
 				return textOr(value, '—')
+			},
+			goConfig() {
+				this.$emit('navigate', 'hub-config')
 			},
 			num(value) {
 				if (value === null || value === undefined || value === '') {
