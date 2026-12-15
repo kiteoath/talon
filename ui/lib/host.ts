@@ -23,11 +23,11 @@ export function hasWailsHost(): boolean {
 export function callHost<T>(method: string, ...args: any[]): Promise<T> {
 	const app = getWailsApp()
 	if (!app) {
-		return Promise.reject(new Error('未检测到 Wails 宿主（window.go）。请在 Talon 设置窗口中打开。'))
+		return Promise.reject(new Error('当前窗口无法连接 Talon 后台。请从系统托盘的 Talon 菜单选择「设置」重新打开。'))
 	}
 	const fn = app[method]
 	if (typeof fn !== 'function') {
-		return Promise.reject(new Error('宿主缺少绑定方法：' + method))
+		return Promise.reject(new Error('Talon 后台不支持此操作，请升级到最新版本。'))
 	}
 	try {
 		return Promise.resolve(fn.apply(app, args) as T)

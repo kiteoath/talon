@@ -10,7 +10,7 @@
 			</view>
 		</view>
 
-		<ErrorCard v-if="error" :message="error" :on-retry="reloadAll" title="操作失败" />
+		<ErrorCard v-if="error" :message="error" :on-retry="loadVersion" />
 
 		<view v-if="actionResult.title" :class="['result', actionResult.tone === 'ok' ? 'result-ok' : 'result-error']">
 			<text class="result-title">{{ actionResult.title }}</text>
@@ -26,12 +26,12 @@
 					<text class="version-sub">节点设置</text>
 				</view>
 				<view class="badge badge-ok">
-					<text class="badge-text">v{{ val(version.current) }}</text>
+					<text class="badge-text">{{ version.current ? 'v' + version.current : '—' }}</text>
 				</view>
 			</view>
 			<view class="kv">
 				<text class="label">版本</text>
-				<text class="value">{{ val(version.current) }}</text>
+				<text class="value">{{ version.current ? 'v' + version.current : '—' }}</text>
 			</view>
 			<view class="kv">
 				<text class="label">协议</text>
@@ -72,7 +72,7 @@
 			<view class="action-grid">
 				<view :class="['action', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="openLogFolder">
 					<text class="action-title">打开日志目录</text>
-					<text class="action-desc">在资源管理器中定位最新日志</text>
+					<text class="action-desc">在文件管理器中定位最新日志</text>
 				</view>
 				<view :class="['action', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="openDataFolder">
 					<text class="action-title">打开数据目录</text>
@@ -84,7 +84,7 @@
 				</view>
 				<view :class="['action', 'action-danger', !canApply || busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="askUpdate">
 					<text class="action-title action-title-danger">执行更新</text>
-					<text class="action-desc">替换 talon.exe，需要二次确认</text>
+					<text class="action-desc">下载新版本并替换当前程序，执行前会再次确认</text>
 				</view>
 			</view>
 		</view>
@@ -106,14 +106,14 @@
 			<view v-else>
 				<view class="kv">
 					<text class="label">当前版本</text>
-					<text class="value">{{ val(updateInfo.current) }}</text>
+					<text class="value">{{ updateInfo.current ? 'v' + updateInfo.current : '—' }}</text>
 				</view>
 				<view class="kv">
 					<text class="label">最新版本</text>
-					<text class="value">{{ val(updateInfo.latest) }}</text>
+					<text class="value">{{ updateInfo.latest ? 'v' + updateInfo.latest : '—' }}</text>
 				</view>
 				<view class="kv">
-					<text class="label">是否有更新</text>
+					<text class="label">更新状态</text>
 					<view class="value-row">
 						<view :class="['badge', updateInfo.available ? 'badge-ok' : 'badge-idle']">
 							<text class="badge-text">{{ updateInfo.available ? '有可用更新' : '已是最新' }}</text>
@@ -144,13 +144,14 @@
 
 			<view v-if="applying" class="result result-warn mt-10">
 				<text class="result-title">正在执行更新…</text>
-				<text class="result-msg">正在下载并替换 talon.exe，请勿关闭窗口。</text>
+				<text class="result-msg">正在下载并替换当前程序文件（talon.exe / talon），请勿关闭窗口。</text>
 			</view>
 
 			<view v-if="updateResult" :class="['result', updateResult.ok ? 'result-ok' : 'result-error', 'mt-10']">
 				<text class="result-title">{{ updateResult.ok ? '更新完成' : '更新失败' }}</text>
 				<text class="result-msg">{{ updateResult.message }}</text>
-				<text class="result-detail">版本：{{ val(updateResult.previous) }} → {{ val(updateResult.updated) }} · 节点重启：{{ updateResult.nodeRestarted ? '是' : '否' }}</text>
+				<text v-if="updateResult.ok" class="result-detail">版本：{{ updateResult.previous ? 'v' + updateResult.previous : '—' }} → {{ updateResult.updated ? 'v' + updateResult.updated : '—' }} · 节点重启：{{ updateResult.nodeRestarted ? '是' : '否' }}</text>
+				<text v-else class="result-detail">当前版本未变。</text>
 			</view>
 
 			<view class="btn-row">
@@ -172,10 +173,11 @@
 			</view>
 
 			<LoadingCard v-if="uninstallLoading" />
+			<ErrorCard v-else-if="uninstallError" title="读取卸载信息失败" :message="uninstallError" :on-retry="loadUninstall" />
 			<view v-else-if="!uninstallInfo.available">
 				<view class="result result-warn">
 					<text class="result-title">未找到卸载脚本</text>
-					<text class="result-msg">{{ val(uninstallInfo.detail) }}</text>
+					<text class="result-msg">当前环境没有一键卸载脚本。请使用系统包管理器卸载，或手动删除程序文件；如需保留配置，不要删除「数据目录」里的 config.toml 与 logs/。</text>
 				</view>
 			</view>
 			<view v-else>
@@ -253,7 +255,7 @@
 				<text class="modal-title">确认执行更新？</text>
 				<text class="modal-text">{{ confirmText }}</text>
 				<view class="modal-warn">
-					<text class="modal-warn-text">更新会下载新版本并替换 talon.exe，可能重启节点进程。此操作不可撤销。</text>
+					<text class="modal-warn-text">更新会下载新版本并替换当前程序文件（talon.exe / talon），可能重启节点进程。此操作不可撤销。</text>
 				</view>
 				<view class="modal-actions">
 					<view class="btn" hover-class="btn-hover" @click="cancelUpdate">
@@ -302,6 +304,7 @@
 					detail: ''
 				},
 				uninstallLoading: true,
+				uninstallError: '',
 				uninstallBusy: false,
 				nodeName: '',
 				showUninstall1: false,
@@ -323,14 +326,14 @@
 				return os + ' / ' + arch
 			},
 			licenseLabel() {
-				return textOr(this.version.license, '未指定（见仓库 LICENSE）')
+				return textOr(this.version.license, '未指定')
 			},
 			canApply() {
 				return !!(this.updateInfo && this.updateInfo.available) && !this.checking && !this.applying
 			},
 			confirmText() {
 				const latest = this.updateInfo && this.updateInfo.latest ? this.updateInfo.latest : '新版本'
-				return '准备更新到 ' + latest + '。确认后会立即下载并替换当前 talon.exe。'
+				return '准备更新到 ' + latest + '。确认后会立即下载并替换当前程序文件（talon.exe / talon）。'
 			},
 			uninstallModeLabel() {
 				const mode = this.uninstallInfo.mode || ''
@@ -379,15 +382,17 @@
 			},
 			async loadUninstall() {
 				this.uninstallLoading = true
+				this.uninstallError = ''
 				try {
 					const info = await callHost('GetUninstallInfo')
 					this.uninstallInfo = info || { available: false, scriptPath: '', mode: '', detail: '' }
 				} catch (e) {
+					this.uninstallError = errorText(e)
 					this.uninstallInfo = {
 						available: false,
 						scriptPath: '',
-						mode: 'manual',
-						detail: '读取卸载信息失败：' + errorText(e)
+						mode: '',
+						detail: ''
 					}
 				} finally {
 					this.uninstallLoading = false
@@ -451,7 +456,7 @@
 					this.uninstallResult = {
 						tone: ok ? 'ok' : 'error',
 						title: ok ? '已启动卸载' : '卸载未完成',
-						message: (r && r.message) || (ok ? '卸载脚本已启动。' : '后端没有返回卸载结果。')
+						message: (r && r.message) || (ok ? '卸载脚本已启动。' : '卸载未启动，未收到结果。请关闭本窗口后重试，或手动运行卸载脚本。')
 					}
 					this.showUninstall2 = false
 				} catch (e) {
@@ -552,9 +557,17 @@
 				this.error = ''
 				try {
 					const r = await callHost('ApplyUpdate', true)
-					this.updateResult = r || {}
+					this.updateResult = r || {
+						ok: false,
+						message: '更新失败，未收到结果。请重试一次；仍失败请查看「日志与审计」。',
+						previous: '',
+						updated: '',
+						nodeRestarted: false
+					}
 					if (!r || !r.ok) {
-						this.error = (r && r.message) || '后端没有返回更新结果。'
+						if (!this.updateResult.message) {
+							this.updateResult.message = '更新失败，未收到结果。请重试一次；仍失败请查看「日志与审计」。'
+						}
 					} else {
 						if (this.updateInfo) {
 							this.updateInfo.available = false
@@ -571,7 +584,6 @@
 						updated: '',
 						nodeRestarted: false
 					}
-					this.error = errorText(e)
 				} finally {
 					this.applying = false
 				}

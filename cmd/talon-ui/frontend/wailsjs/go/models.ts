@@ -643,6 +643,7 @@ export namespace ui {
 	    lastSeenLabel: string;
 	    lastSeenUnix: number;
 	    hubReachable: boolean;
+	    hubReachableKnown: boolean;
 	    hubVersion: string;
 	    hubProtocol: number;
 	    tokenConfigured: boolean;
@@ -666,6 +667,7 @@ export namespace ui {
 	        this.lastSeenLabel = source["lastSeenLabel"];
 	        this.lastSeenUnix = source["lastSeenUnix"];
 	        this.hubReachable = source["hubReachable"];
+	        this.hubReachableKnown = source["hubReachableKnown"];
 	        this.hubVersion = source["hubVersion"];
 	        this.hubProtocol = source["hubProtocol"];
 	        this.tokenConfigured = source["tokenConfigured"];

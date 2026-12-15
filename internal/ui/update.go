@@ -70,7 +70,7 @@ func (c *Core) CheckUpdate() UpdateInfo {
 		CheckedAt: time.Now().Format("2006-01-02 15:04:05"),
 	}
 	if !known {
-		info.Message = fmt.Sprintf("update_channel 的值 %q 不认识，已按 stable 处理。", strings.TrimSpace(values.UpdateChannel))
+		info.Message = "无法识别配置中的更新渠道，已按稳定版处理。"
 	}
 	manifest, source, note, err := c.lookupManifest(channel)
 	if err != nil {
@@ -268,7 +268,7 @@ func (c *Core) ApplyUpdate(confirm bool) UpdateResult {
 		return res
 	}
 	if _, err := os.Stat(exe); err != nil {
-		res.Message = "找不到要替换的 talon.exe：" + err.Error()
+		res.Message = "找不到要替换的当前程序文件：" + err.Error()
 		return res
 	}
 
@@ -292,7 +292,7 @@ func (c *Core) ApplyUpdate(confirm bool) UpdateResult {
 	}
 	if err := replaceExecutable(exe, newPath); err != nil {
 		_ = os.Remove(newPath)
-		res.Message = "替换 talon.exe 失败（可能仍有进程占用）：" + err.Error()
+		res.Message = "替换当前程序文件失败（可能仍有进程占用）：" + err.Error()
 		return res
 	}
 
@@ -304,7 +304,7 @@ func (c *Core) ApplyUpdate(confirm bool) UpdateResult {
 	res.OK = true
 	res.Updated = info.Latest
 	res.NodeRestarted = restarted
-	res.Message = fmt.Sprintf("已更新到 v%s。", info.Latest)
+	res.Message = "已更新到 v" + info.Latest + "。"
 	if restarted {
 		if role == "hub" {
 			res.Message += "Hub 已重新启动。"

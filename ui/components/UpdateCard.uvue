@@ -49,7 +49,7 @@
 				<text :class="['seg-text', opt.current ? 'seg-text-active' : '']">{{ opt.label }}</text>
 			</view>
 		</view>
-		<text class="field-hint">稳定版读 version.json，测试版读 version-beta.json；发布源没有测试版清单时会明确提示，不会回退到稳定版。</text>
+		<text class="field-hint">稳定版读 version.json，测试版读 version-beta.json；发布源没有测试版清单时会明确提示，不会回退到稳定版。修改后请重新点「检查更新」。</text>
 
 		<view class="switch-row mt-10">
 			<view class="switch-text">
@@ -58,7 +58,7 @@
 			</view>
 			<switch :checked="!!autoCheckUpdate" :disabled="!loaded || optionsBusy !== ''" color="#4ADE80" @change="onAutoCheck" />
 		</view>
-		<text class="field-hint">更新源、渠道与自动检查改动即时写入 config.toml，下次启动生效。</text>
+		<text class="field-hint">更新源与渠道下次检查/下载生效；自动检查下次启动生效。</text>
 
 		<view class="btn-row mt-10">
 			<view :class="['btn', 'btn-primary', checking ? 'btn-disabled' : '']" hover-class="btn-hover" @click="checkUpdate">
@@ -75,10 +75,10 @@
 				<text class="value">{{ val(updateInfo.latest) }}</text>
 			</view>
 			<view class="kv">
-				<text class="label">是否有更新</text>
+				<text class="label">更新状态</text>
 				<view class="value-row">
 					<view :class="['badge', updateInfo.available ? 'badge-ok' : 'badge-idle']">
-						<text class="badge-text">{{ updateInfo.available ? '有可用更新' : '当前无可用更新' }}</text>
+						<text class="badge-text">{{ updateInfo.available ? '有可用更新' : '已是最新' }}</text>
 					</view>
 				</view>
 			</view>
@@ -90,7 +90,7 @@
 				<text class="label">来源</text>
 				<text class="value mono">{{ sourceLabel }}</text>
 			</view>
-			<view class="kv kv-last">
+			<view v-if="!checkFailed" class="kv kv-last">
 				<text class="label">说明</text>
 				<text class="value">{{ val(updateInfo.message) }}</text>
 			</view>
@@ -159,6 +159,7 @@
 				showConfirm: false,
 				notice: '',
 				noticeTone: 'result-ok',
+				checkError: '',
 				error: ''
 			}
 		},
@@ -167,20 +168,30 @@
 				if (this.checking) {
 					return '检查中…'
 				}
+				if (this.checkFailed) {
+					return '检查失败'
+				}
 				if (this.updateInfo && this.updateInfo.available) {
 					return '有可用更新'
 				}
 				if (this.updateInfo) {
-					return '已检查'
+					return '已是最新'
 				}
 				return '未检查'
 			},
+			checkFailed() {
+				if (this.checkError) {
+					return true
+				}
+				const msg = this.updateInfo && this.updateInfo.message ? String(this.updateInfo.message) : ''
+				return msg.indexOf('失败') >= 0 || msg.indexOf('没有测试版清单') >= 0
+			},
 			updateTone() {
+				if (this.checkFailed) {
+					return 'badge-warn'
+				}
 				if (this.updateInfo && this.updateInfo.available) {
 					return 'badge-ok'
-				}
-				if (this.updateInfo && this.updateInfo.message && this.updateInfo.message.indexOf('失败') >= 0) {
-					return 'badge-warn'
 				}
 				return 'badge-idle'
 			},
@@ -188,7 +199,7 @@
 				return !!(this.updateInfo && this.updateInfo.available) && !this.checking && !this.applying
 			},
 			mirrorHint() {
-				return '下载新版本时使用的源。GitHub 附件不限量，AtomGit 国内更快；点击即写入 config.toml。'
+				return '下载新版本时使用的源。GitHub 附件不限量，AtomGit 国内更快；点击即写入 config.toml，修改后请重新点「检查更新」。'
 			},
 			sourceLabel() {
 				const info = this.updateInfo || {}
@@ -211,6 +222,7 @@
 			clearNotice() {
 				this.notice = ''
 				this.noticeTone = 'result-ok'
+				this.checkError = ''
 			},
 			applyMirror(r) {
 				const data = r || {}
@@ -253,7 +265,7 @@
 						this.notice = r.message || '已保存更新源。'
 						this.noticeTone = 'result-ok'
 					} else {
-						this.notice = (r && r.message) || '保存失败：后端没有确认新的更新源。'
+						this.notice = (r && r.message) || '保存失败：未收到确认。请重试一次；仍失败请查看「日志与审计」。'
 						this.noticeTone = 'result-error'
 					}
 				} catch (e) {
@@ -278,7 +290,7 @@
 						this.notice = '已保存更新渠道，请重新检查更新。'
 						this.noticeTone = 'result-ok'
 					} else {
-						this.notice = (r && r.message) || '保存失败：后端没有确认新的更新渠道。'
+						this.notice = (r && r.message) || '保存失败：未收到确认。请重试一次；仍失败请查看「日志与审计」。'
 						this.noticeTone = 'result-error'
 					}
 				} catch (e) {
@@ -292,21 +304,24 @@
 				if (!this.loaded || this.optionsBusy !== '') {
 					return
 				}
+				const previous = this.autoCheckUpdate
 				const enabled = !!(e && e.detail && e.detail.value)
 				this.autoCheckUpdate = enabled
 				this.optionsBusy = 'auto'
 				this.clearNotice()
 				try {
 					const r = await callHost('SaveUpdateOptions', enabled, this.channel)
-					this.applyOptions(r)
 					if (r && r.ok) {
+						this.applyOptions(r)
 						this.notice = r.message || '已保存自动检查选项。'
 						this.noticeTone = 'result-ok'
 					} else {
+						this.autoCheckUpdate = previous
 						this.notice = (r && r.message) || '保存失败。'
 						this.noticeTone = 'result-error'
 					}
 				} catch (err) {
+					this.autoCheckUpdate = previous
 					this.notice = '保存失败：' + errorText(err)
 					this.noticeTone = 'result-error'
 				} finally {
@@ -318,6 +333,7 @@
 					return
 				}
 				this.checking = true
+				this.checkError = ''
 				this.clearNotice()
 				this.error = ''
 				try {
@@ -330,7 +346,8 @@
 						this.noticeTone = 'result-error'
 					}
 				} catch (e) {
-					this.notice = '检查更新失败：' + errorText(e)
+					this.checkError = errorText(e)
+					this.notice = '检查更新失败：' + this.checkError
 					this.noticeTone = 'result-error'
 				} finally {
 					this.checking = false
@@ -359,9 +376,14 @@
 				this.error = ''
 				try {
 					const r = await callHost('ApplyUpdate', true)
-					this.updateResult = r || {}
+					this.updateResult = r || {
+						ok: false,
+						message: '更新失败，未收到结果。请重试一次；仍失败请查看「日志与审计」。'
+					}
 					if (!r || !r.ok) {
-						this.error = (r && r.message) || '后端没有返回更新结果。'
+						if (!this.updateResult.message) {
+							this.updateResult.message = '更新失败，未收到结果。请重试一次；仍失败请查看「日志与审计」。'
+						}
 					} else {
 						if (this.updateInfo) {
 							this.updateInfo.available = false
@@ -381,7 +403,6 @@
 						updated: '',
 						nodeRestarted: false
 					}
-					this.error = errorText(e)
 				} finally {
 					this.applying = false
 				}

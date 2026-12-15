@@ -349,11 +349,21 @@ func (h *Hub) patchNode(w http.ResponseWriter, r *http.Request, id string) {
 		writeAPIError(w, apiError("NODE_OFFLINE", "node not found: "+id, 404))
 		return
 	}
+	var normalizedTags []string
+	if body.Tags != nil {
+		normalized, err := config.NormalizeTags(*body.Tags)
+		if err != nil {
+			h.mu.Unlock()
+			writeAPIError(w, apiError("INVALID", err.Error(), 400))
+			return
+		}
+		normalizedTags = normalized
+	}
 	if body.Name != nil {
 		rec.Name = *body.Name
 	}
 	if body.Tags != nil {
-		rec.Tags = append([]string{}, (*body.Tags)...)
+		rec.Tags = normalizedTags
 		h.tagsPinned[id] = true
 	}
 	if body.DisabledCaps != nil {

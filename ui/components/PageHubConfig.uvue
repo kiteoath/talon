@@ -22,8 +22,8 @@
 		<view class="card">
 			<view class="card-head-row">
 				<view class="card-head-text">
-					<text class="card-title">令牌（即时保存）</text>
-					<text class="card-sub">节点用这枚令牌连接 Hub</text>
+					<text class="card-title">共享令牌（即时保存）</text>
+					<text class="card-sub">使用共享令牌的节点用这枚令牌连接 Hub；已配对节点使用各自的专属令牌</text>
 				</view>
 				<view :class="['badge', info.tokenConfigured ? 'badge-ok' : 'badge-warn']">
 					<text class="badge-text">{{ info.tokenConfigured ? '已配置' : '未配置' }}</text>
@@ -31,12 +31,12 @@
 			</view>
 
 			<view class="kv">
-				<text class="label">当前令牌</text>
+				<text class="label">当前共享令牌</text>
 				<text :class="['value', tokenRevealed ? 'mono' : 'value-dim']">{{ tokenText }}</text>
 			</view>
 			<view class="kv kv-last">
 				<text class="label">说明</text>
-				<text class="value value-dim">默认只显示掩码；重置后新令牌只展示一次。</text>
+				<text class="value value-dim">默认只显示掩码；重置后新共享令牌只展示一次。</text>
 			</view>
 
 			<view class="btn-row">
@@ -46,10 +46,11 @@
 				<view v-if="tokenRevealed" class="btn btn-gap" hover-class="btn-hover" @click="hideToken">
 					<text class="btn-text">隐藏</text>
 				</view>
-				<view :class="['btn', 'btn-danger', resetConfirm ? 'btn-disabled' : '', tokenRevealed || tokenConfirm ? 'btn-gap' : '']" hover-class="btn-hover" @click="askReset">
+				<view v-if="info.tokenConfigured" :class="['btn', 'btn-danger', resetConfirm ? 'btn-disabled' : '', tokenRevealed || tokenConfirm ? 'btn-gap' : '']" hover-class="btn-hover" @click="askReset">
 					<text class="btn-text btn-text-danger">重置令牌</text>
 				</view>
 			</view>
+			<text v-if="!info.tokenConfigured" class="field-hint">尚未配置共享令牌。请先在 config.toml 的 node_token 项填写令牌，或启动一次 Hub。</text>
 
 			<view v-if="tokenConfirm" class="result result-warn mt-10">
 				<text class="result-title">确认显示令牌？</text>
@@ -66,7 +67,7 @@
 
 			<view v-if="resetConfirm" class="result result-warn mt-10">
 				<text class="result-title">确认重置令牌？</text>
-				<text class="result-msg">重置后所有节点都要换成新令牌，在线节点会被断开。</text>
+				<text class="result-msg">重置后共享令牌立即失效：使用共享令牌的节点需配置新令牌；已配对节点会用自己的专属令牌自动重连。所有在线连接会被短暂断开。</text>
 				<view class="btn-row">
 					<view class="btn" hover-class="btn-hover" @click="cancelReset">
 						<text class="btn-text">取消</text>
@@ -81,7 +82,7 @@
 				<text class="result-title">{{ resetResult.title }}</text>
 				<text class="result-msg">{{ resetResult.message }}</text>
 				<view v-if="resetResult.token" class="new-token">
-					<text class="new-token-label">新令牌（只显示一次）</text>
+					<text class="new-token-label">新共享令牌（只显示一次）</text>
 					<text class="new-token-value mono">{{ resetResult.token }}</text>
 				</view>
 				<view v-if="resetResult.token" class="btn-row">
@@ -104,13 +105,14 @@
 				</view>
 			</view>
 			<view class="kv">
-				<text class="label">监听地址</text>
+				<text class="label">Hub 地址</text>
 				<text class="value mono">{{ val(info.baseUrl) }}</text>
 			</view>
 			<view class="kv">
 				<text class="label">公开地址</text>
 				<text class="value mono">{{ publicUrlText }}</text>
 			</view>
+			<text class="field-hint">公开地址：经反向代理对外公布时填写，可选。</text>
 			<view class="kv">
 				<text class="label">状态</text>
 				<view class="value-row">
@@ -131,7 +133,7 @@
 
 		<view class="card">
 			<text class="card-title">防护参数（点保存生效）</text>
-			<text class="card-sub">改完后点页面下方「保存」写入 config.toml；阈值、窗口、封禁时长需重启 Hub 生效。</text>
+			<text class="card-sub">改完后点页面下方「保存」写入 config.toml；阈值、窗口、封禁时长与可信代理需重启 Hub 生效。</text>
 
 			<view class="field">
 				<text class="field-label">失败阈值</text>
@@ -162,7 +164,7 @@
 			<view class="save-bar">
 				<view class="save-meta">
 					<text class="save-time">上次保存：{{ lastSavedLabel }}</text>
-					<text class="save-hint">端口只读，改端口要改 `--port` 并重启 Hub。</text>
+					<text class="save-hint">端口只读：要改端口请编辑 config.toml 的 port 项（启动参数 --port 会覆盖它）后重启 Hub；可信代理修改后同样需重启 Hub 生效。</text>
 				</view>
 				<view class="save-actions">
 					<view class="btn btn-ghost" hover-class="btn-hover" @click="undo">
@@ -184,11 +186,11 @@
 			<view class="card-head-row">
 				<view class="card-head-text">
 					<text class="card-title">本机浏览器（运行时即时保存；路径与代理点保存生效）</text>
-					<text class="card-sub">Hub 内置 local 节点执行 browser.cdp / browser.ensure 时使用的浏览器运行时</text>
+					<text class="card-sub">Hub 内置本机节点执行浏览器任务时使用的运行时；下载大文件需代理时再填下载代理。</text>
 				</view>
 				<view class="browser-head-actions">
 					<view :class="['badge', browserBadgeTone]">
-						<text class="badge-text">{{ browserBadgeLabel }}</text>
+						<text class="badge-text">{{ browserBadgeText }}</text>
 					</view>
 					<view :class="['btn', 'btn-ghost', 'browser-head-refresh', browserBusyAny ? 'btn-disabled' : '']" hover-class="btn-hover" @click="loadBrowser">
 						<text class="btn-text browser-head-refresh-text">{{ browserLoading ? '刷新中…' : '刷新' }}</text>
@@ -197,7 +199,9 @@
 			</view>
 
 			<ErrorCard v-if="browserError" :message="browserError" :on-retry="loadBrowser" />
+			<LoadingCard v-else-if="!browserLoaded" />
 
+			<view v-else>
 			<view v-if="browserNotice.message" :class="['result', browserNoticeTone]">
 				<text class="result-title">{{ browserNotice.title }}</text>
 				<text class="result-msg">{{ browserNotice.message }}</text>
@@ -227,7 +231,7 @@
 			</view>
 
 			<view class="field browser-field">
-				<text class="field-label">CDP profile 目录（可选）</text>
+				<text class="field-label">浏览器配置目录（CDP profile，可选）</text>
 				<view class="input-row">
 					<input class="input input-grow" :value="browserProfileDir" :disabled="browserBusyAny" placeholder="例如 C:\Projects\talon\tmp" placeholder-style="color:#6B6B73" @input="onBrowserProfileDirInput" />
 					<view :class="['mini-btn', browserBusyAny ? 'btn-disabled' : '']" hover-class="btn-hover" @click="saveProfileDir">
@@ -251,7 +255,8 @@
 						<text class="mini-btn-text">{{ browserBusy === 'proxy-clear' ? '清除中…' : '清除' }}</text>
 					</view>
 				</view>
-				<text class="field-hint">国内网络下载 Chrome for Testing / Playwright 需要代理；留空则读环境变量 HTTPS_PROXY。</text>
+				<text class="field-hint">国内网络下载 Chrome for Testing / Playwright 需要代理；留空则依次读环境变量 HTTPS_PROXY、HTTP_PROXY。</text>
+			</view>
 			</view>
 		</view>
 
@@ -374,6 +379,12 @@
 			},
 			browserBusyAny() {
 				return this.browserLoading || this.browserBusy !== ''
+			},
+			browserBadgeText() {
+				if (this.browserError || !this.browserLoaded) {
+					return this.browserError ? '状态未知' : '读取中…'
+				}
+				return this.browserBadgeLabel
 			},
 			browserNoticeTone() {
 				return this.browserNotice && this.browserNotice.tone === 'ok' ? 'result-ok' : 'result-error'
@@ -594,11 +605,12 @@
 					const merged = useDraft && this.draft ? mergeDraft(loaded, this.draft, BROWSER_FIELDS) : loaded
 					this.browserProfileDir = merged.browserProfileDir
 					this.browserProxy = merged.browserProxy
+					this.browserLoaded = true
 				} catch (e) {
 					this.browserError = errorText(e)
+					this.browserLoaded = false
 				} finally {
 					this.browserLoading = false
-					this.browserLoaded = true
 					this.syncDraft()
 				}
 			},
@@ -633,12 +645,10 @@
 					this.setBrowserNotice(
 						ok ? 'ok' : 'error',
 						ok ? '运行时已保存' : '保存失败',
-						ok ? '已保存浏览器运行时，重启 `talon hub` 后生效。' : (message || '后端没有返回 message。')
+						ok ? '已保存浏览器运行时，重启 Hub 后生效。' : (message || '操作失败，未收到结果。请重试一次；仍失败请查看「日志与审计」。')
 					)
 				} catch (e) {
 					this.setBrowserNotice('error', '保存失败', errorText(e))
-					this.browserBusy = ''
-					await this.loadBrowser()
 				} finally {
 					this.browserBusy = ''
 				}
@@ -648,6 +658,11 @@
 					return
 				}
 				const target = String(this.browserProfileDir || '').trim()
+				if (target === '') {
+					this.clearBrowserNotice()
+					this.setBrowserNotice('error', '无法保存', '请输入路径；要清空请点「清除」。')
+					return
+				}
 				this.browserBusy = 'profile'
 				this.browserError = ''
 				this.clearBrowserNotice()
@@ -665,15 +680,13 @@
 					const message = r && r.message ? String(r.message) : ''
 					this.setBrowserNotice(
 						saved ? 'ok' : 'error',
-						saved ? (target === '' ? '已清除 CDP profile 目录' : '已保存 CDP profile 目录') : '保存失败',
+						saved ? '已保存浏览器配置目录' : '保存失败',
 						saved
-							? (target === '' ? '已改为自动选择，重启 `talon hub` 后生效。' : '已保存，重启 `talon hub` 后生效。')
-							: (message || '后端拒绝了此目录。')
+							? '已保存，重启 Hub 后生效。'
+							: (message || '操作失败，未收到结果。请重试一次；仍失败请查看「日志与审计」。')
 					)
 				} catch (e) {
 					this.setBrowserNotice('error', '保存失败', errorText(e))
-					this.browserBusy = ''
-					await this.loadBrowser()
 				} finally {
 					this.browserBusy = ''
 				}
@@ -697,13 +710,11 @@
 					const message = r && r.message ? String(r.message) : ''
 					this.setBrowserNotice(
 						ok ? 'ok' : 'error',
-						ok ? '已清除 CDP profile 目录' : '清除失败',
-						ok ? '已改为自动选择，重启 `talon hub` 后生效。' : (message || '后端没有返回 message。')
+						ok ? '已清除浏览器配置目录' : '清除失败',
+						ok ? '已改为自动选择，重启 Hub 后生效。' : (message || '操作失败，未收到结果。请重试一次；仍失败请查看「日志与审计」。')
 					)
 				} catch (e) {
 					this.setBrowserNotice('error', '清除失败', errorText(e))
-					this.browserBusy = ''
-					await this.loadBrowser()
 				} finally {
 					this.browserBusy = ''
 				}
@@ -713,6 +724,11 @@
 					return
 				}
 				const target = String(this.browserProxy || '').trim()
+				if (target === '') {
+					this.clearBrowserNotice()
+					this.setBrowserNotice('error', '无法保存', '请输入代理地址；要清空请点「清除」。')
+					return
+				}
 				this.browserBusy = 'proxy'
 				this.browserError = ''
 				this.clearBrowserNotice()
@@ -730,15 +746,13 @@
 					const message = r && r.message ? String(r.message) : ''
 					this.setBrowserNotice(
 						saved ? 'ok' : 'error',
-						saved ? (target === '' ? '已清除下载代理' : '已保存下载代理') : '保存失败',
+						saved ? '已保存下载代理' : '保存失败',
 						saved
-							? (target === '' ? '下载时将依次读 HTTPS_PROXY、HTTP_PROXY。重启 `talon hub` 后生效。' : '下载时优先使用该代理，重启 `talon hub` 后生效。')
-							: (message || '后端没有返回 message。')
+							? '下载时优先使用该代理，重启 Hub 后生效。'
+							: (message || '操作失败，未收到结果。请重试一次；仍失败请查看「日志与审计」。')
 					)
 				} catch (e) {
 					this.setBrowserNotice('error', '保存失败', errorText(e))
-					this.browserBusy = ''
-					await this.loadBrowser()
 				} finally {
 					this.browserBusy = ''
 				}
@@ -763,12 +777,10 @@
 					this.setBrowserNotice(
 						ok ? 'ok' : 'error',
 						ok ? '已清除下载代理' : '清除失败',
-						ok ? '下载时将依次读 HTTPS_PROXY、HTTP_PROXY。重启 `talon hub` 后生效。' : (message || '后端没有返回 message。')
+						ok ? '下载时将依次读 HTTPS_PROXY、HTTP_PROXY。重启 Hub 后生效。' : (message || '操作失败，未收到结果。请重试一次；仍失败请查看「日志与审计」。')
 					)
 				} catch (e) {
 					this.setBrowserNotice('error', '清除失败', errorText(e))
-					this.browserBusy = ''
-					await this.loadBrowser()
 				} finally {
 					this.browserBusy = ''
 				}
@@ -819,15 +831,15 @@
 						await this.load()
 						this.resetResult = {
 							ok: true,
-							title: '令牌已重置',
-							message: r.message || '新令牌只显示这一次。',
+							title: '共享令牌已重置',
+							message: r.message || '请妥善保存新的共享令牌；它只显示这一次。',
 							token: r.token || ''
 						}
 					} else {
 						this.resetResult = {
 							ok: false,
 							title: '重置失败',
-							message: (r && r.message) || '后端没有返回重置结果。',
+							message: (r && r.message) || '操作失败，未收到结果。请重试一次；仍失败请查看「日志与审计」。',
 							token: ''
 						}
 					}
@@ -946,16 +958,32 @@
 							this.saveResult = {
 								ok: false,
 								title: '保存失败',
-								message: (r && r.message) || '后端没有返回保存结果。'
+								message: (r && r.message) || '操作失败，未收到结果。请重试一次；仍失败请查看「日志与审计」。'
 							}
 							return
 						}
-						hubMessage = r.message || '配置已写入 config.toml。'
+						hubMessage = '已保存到 config.toml；防护参数需重启 Hub 生效。'
 						await this.load(false)
 					}
 					if (browserDirty) {
 						const targetProfile = String(this.browserProfileDir || '').trim()
 						const targetProxy = String(this.browserProxy || '').trim()
+						if (targetProfile === '' && textOr(this.baseline.browserProfileDir, '') !== '') {
+							this.saveResult = {
+								ok: false,
+								title: '无法保存',
+								message: '请输入路径；要清空浏览器配置目录请点旁边的「清除」。'
+							}
+							return
+						}
+						if (targetProxy === '' && textOr(this.baseline.browserProxy, '') !== '') {
+							this.saveResult = {
+								ok: false,
+								title: '无法保存',
+								message: '请输入代理地址；要清空下载代理请点旁边的「清除」。'
+							}
+							return
+						}
 						const executable = textOr(this.browserInfo.executable, '')
 						const runtime = textOr(this.browserInfo.runtime, '')
 						const br = await callHost('SaveBrowserSettings', executable, runtime, targetProfile, targetProxy)

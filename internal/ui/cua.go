@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"path/filepath"
 	"strings"
 	"time"
@@ -67,14 +68,14 @@ func (c *Core) cuaStatus(ctx context.Context, manager *cuaplugin.Manager) CuaSta
 	}
 	if !out.Installed {
 		out.Message = c.cuaInstallHint()
-		if detail := strings.TrimSpace(st.Error); detail != "" {
+		if detail := cuaErrorHint(st.Error); detail != "" {
 			out.Message += " 原因：" + detail
 		}
 		return out
 	}
 
 	out.Message = cuaDaemonMessage(out.Daemon)
-	if detail := strings.TrimSpace(st.Error); detail != "" {
+	if detail := cuaErrorHint(st.Error); detail != "" {
 		out.Message += " " + detail
 	}
 
@@ -82,10 +83,10 @@ func (c *Core) cuaStatus(ctx context.Context, manager *cuaplugin.Manager) CuaSta
 	switch {
 	case err != nil:
 		// A failed status query must not hide the rest of the page. Keep the
-		// switch off and surface the driver's reason verbatim.
+		// switch off and surface the driver's reason in plain Chinese.
 		out.AutostartNote = cuaErrorText(err)
 	case strings.TrimSpace(raw) == "":
-		out.AutostartNote = "cua-driver 未返回 autostart 状态。"
+		out.AutostartNote = "cua-driver 未返回开机自启状态。"
 	default:
 		out.Autostart, out.AutostartNote = parseCUAAutostart(raw)
 	}
@@ -99,9 +100,9 @@ func (c *Core) StartCuaDaemon() ActionResult {
 	ctx, cancel := c.cuaContext()
 	defer cancel()
 	if err := c.cuaManager().StartDaemon(ctx); err != nil {
-		return ActionResult{Message: "启动 cua-driver daemon 失败：" + cuaErrorText(err)}
+		return ActionResult{Message: "启动 cua-driver 后台服务失败：" + cuaErrorText(err)}
 	}
-	return ActionResult{OK: true, Message: "cua-driver daemon 已启动。"}
+	return ActionResult{OK: true, Message: "cua-driver 后台服务已启动。"}
 }
 
 // StopCuaDaemon asks the driver to stop and waits briefly for status to agree.
@@ -109,9 +110,9 @@ func (c *Core) StopCuaDaemon() ActionResult {
 	ctx, cancel := c.cuaContext()
 	defer cancel()
 	if err := c.cuaManager().StopDaemon(ctx); err != nil {
-		return ActionResult{Message: "停止 cua-driver daemon 失败：" + cuaErrorText(err)}
+		return ActionResult{Message: "停止 cua-driver 后台服务失败：" + cuaErrorText(err)}
 	}
-	return ActionResult{OK: true, Message: "cua-driver daemon 已停止。"}
+	return ActionResult{OK: true, Message: "cua-driver 后台服务已停止。"}
 }
 
 // SetCuaAutostart toggles the driver's own login autostart entry. The returned
@@ -129,7 +130,7 @@ func (c *Core) SetCuaAutostart(enabled bool) CuaStatus {
 	}
 	if _, err := manager.Autostart(ctx, action); err != nil {
 		out := c.cuaStatus(ctx, manager)
-		detail := "设置 cua-driver 自启失败：" + cuaErrorText(err)
+		detail := "设置 cua-driver 开机自启失败：" + cuaErrorText(err)
 		out.Message = detail
 		out.AutostartNote = detail
 		return out
@@ -139,9 +140,9 @@ func (c *Core) SetCuaAutostart(enabled bool) CuaStatus {
 	out.Autostart = enabled
 	out.AutostartNote = ""
 	if enabled {
-		out.Message = "已开启随系统登录启动 cua-driver daemon。"
+		out.Message = "已开启 cua-driver 后台服务开机自启。"
 	} else {
-		out.Message = "已关闭随系统登录启动 cua-driver daemon。"
+		out.Message = "已关闭 cua-driver 后台服务开机自启。"
 	}
 	return out
 }
@@ -165,7 +166,7 @@ func (c *Core) CheckCuaUpdate() ActionResult {
 func (c *Core) cuaInstallHint() string {
 	pluginDir := filepath.Join(c.DataDir, "plugins", "cua")
 	return fmt.Sprintf(
-		"未找到可用的 cua-driver。把 cua-driver 放到 %s，或加入 PATH；也可以用 `talon cua status` 检查。",
+		"未找到可用的 cua-driver。把 cua-driver 放到 %s，或加入系统 PATH；也可以用 talon cua status 检查。",
 		pluginDir)
 }
 
@@ -185,13 +186,13 @@ func normalizeCUADaemon(raw string) string {
 func cuaDaemonMessage(daemon string) string {
 	switch daemon {
 	case "running":
-		return "cua-driver 已安装，daemon 正在运行。"
+		return "cua-driver 已安装，后台服务正在运行。"
 	case "stopped":
-		return "cua-driver 已安装；daemon 未运行，可点击「启动 daemon」。"
+		return "cua-driver 已安装；后台服务未运行，可点击「启动后台服务」。"
 	case "unhealthy":
-		return "cua-driver 已安装，但 daemon 状态异常。"
+		return "cua-driver 已安装，但后台服务状态异常。"
 	default:
-		return "cua-driver 已安装，但无法确认 daemon 状态。"
+		return "cua-driver 已安装，但无法确认后台服务状态。"
 	}
 }
 
@@ -202,7 +203,7 @@ func cuaDaemonMessage(daemon string) string {
 func parseCUAAutostart(raw string) (bool, string) {
 	text := strings.ToLower(strings.TrimSpace(raw))
 	if text == "" {
-		return false, "cua-driver 未返回 autostart 状态。"
+		return false, "cua-driver 未返回开机自启状态。"
 	}
 	switch {
 	case strings.Contains(text, "not enabled"),
@@ -236,12 +237,81 @@ func cuaErrorText(err error) string {
 	}
 	var pluginErr *cuaplugin.Error
 	if errors.As(err, &pluginErr) {
-		if detail := strings.TrimSpace(pluginErr.Detail); detail != "" {
-			return pluginErr.Code + ": " + detail
+		label := cuaErrorLabel(pluginErr.Code)
+		detail := strings.TrimSpace(pluginErr.Detail)
+		if detail != "" && containsHan(detail) {
+			if label == "" {
+				return detail
+			}
+			return label + "：" + detail
 		}
-		return pluginErr.Code
+		if detail != "" {
+			log.Printf("cua-driver error %s: %s", pluginErr.Code, detail)
+		}
+		if label != "" {
+			return label
+		}
+		return "cua-driver 操作失败，请查看「日志与审计」。"
 	}
-	return err.Error()
+	return cuaErrorHint(err.Error())
+}
+
+// cuaErrorHint turns the plugin's English diagnostics into a short Chinese
+// summary. The raw text is only written to the log so operators can debug it.
+func cuaErrorHint(raw string) string {
+	detail := strings.TrimSpace(raw)
+	if detail == "" {
+		return ""
+	}
+	if containsHan(detail) {
+		return detail
+	}
+	log.Printf("cua-driver detail: %s", detail)
+	lower := strings.ToLower(detail)
+	switch {
+	case strings.Contains(lower, "too old"):
+		return "版本过旧，请升级 cua-driver。"
+	case strings.Contains(lower, "timed out"):
+		return "操作超时，请稍后重试。"
+	case strings.Contains(lower, "invalid json"):
+		return "返回内容格式不正确，请查看「日志与审计」。"
+	case strings.Contains(lower, "not running"):
+		return "后台服务未运行，请先启动后台服务。"
+	case strings.Contains(lower, "unhealthy"):
+		return "后台服务状态异常，请尝试重启后台服务。"
+	case strings.Contains(lower, "manifest failed"), strings.Contains(lower, "unavailable"):
+		return "无法读取 cua-driver 信息，请确认文件完整且可执行。"
+	case strings.Contains(lower, "did not report running"), strings.Contains(lower, "still"):
+		return "后台服务未能正常启动，请查看「日志与审计」。"
+	}
+	return "请查看「日志与审计」了解详情。"
+}
+
+func cuaErrorLabel(code string) string {
+	switch strings.ToUpper(strings.TrimSpace(code)) {
+	case "CUA_UNAVAILABLE":
+		return "cua-driver 后台服务不可用，请先启动后台服务"
+	case "ELEMENT_NOT_FOUND":
+		return "未找到匹配的界面元素"
+	case "ELEMENT_AMBIGUOUS":
+		return "匹配到多个界面元素，请补充更精确的描述"
+	case "ELEMENT_STALE":
+		return "界面元素已失效，请重试"
+	case "CUA_TIMEOUT":
+		return "cua-driver 操作超时"
+	case "":
+		return ""
+	}
+	return "cua-driver 操作失败（" + code + "）"
+}
+
+func containsHan(s string) bool {
+	for _, r := range s {
+		if r >= 0x4E00 && r <= 0x9FFF {
+			return true
+		}
+	}
+	return false
 }
 
 // summarizeCUAUpdate accepts the documented snake_case fields plus a few common
@@ -258,19 +328,21 @@ func summarizeCUAUpdate(raw []byte) (bool, string) {
 		HasUpdate       *bool  `json:"has_update"`
 	}
 	if err := json.Unmarshal(raw, &payload); err != nil {
-		return false, "检查 cua-driver 更新失败：返回内容不是合法 JSON。" + cuaRawSnippet(raw)
+		log.Printf("cua-driver CheckCuaUpdate returned invalid JSON: %s", cuaRawSnippet(raw))
+		return false, "检查 cua-driver 更新失败：返回内容格式不正确。请重试一次；仍失败请查看「日志与审计」。"
 	}
 	current := cuaFirstNonEmpty(payload.Current, payload.CurrentVersion)
 	latest := cuaFirstNonEmpty(payload.Latest, payload.LatestVersion)
 	available, known := cuaUpdateAvailable(payload.UpdateAvailable, payload.Available, payload.HasUpdate, current, latest)
 	if !known {
-		return false, "检查 cua-driver 更新失败：返回 JSON 缺少版本或更新标记。" + cuaRawSnippet(raw)
+		log.Printf("cua-driver CheckCuaUpdate missing version fields: %s", cuaRawSnippet(raw))
+		return false, "检查 cua-driver 更新失败：返回内容缺少版本信息。请重试一次；仍失败请查看「日志与审计」。"
 	}
 	if available {
 		if current != "" && latest != "" {
-			return true, fmt.Sprintf("发现 cua-driver 新版本 %s（当前 %s）。", latest, current)
+			return true, fmt.Sprintf("发现 cua-driver 新版本 %s（当前 %s）。请在终端运行 cua-driver 自带升级命令，或查看其文档。", latest, current)
 		}
-		return true, "发现 cua-driver 新版本。"
+		return true, "发现 cua-driver 新版本。请在终端运行 cua-driver 自带升级命令，或查看其文档。"
 	}
 	if current != "" {
 		return true, fmt.Sprintf("cua-driver 已是最新版本（%s）。", current)

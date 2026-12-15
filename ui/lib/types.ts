@@ -13,6 +13,7 @@ export interface Overview {
 	lastSeenLabel: string
 	lastSeenUnix: number
 	hubReachable: boolean
+	hubReachableKnown: boolean
 	hubVersion: string
 	hubProtocol: number
 	tokenConfigured: boolean

@@ -64,7 +64,7 @@ func (c *Core) GetUpdateMirror() UpdateMirrorInfo {
 		info.Message = "读取 config.toml 失败：" + readErr.Error()
 	case raw != "" && !known:
 		info.Message = fmt.Sprintf(
-			"update_mirror 的值 %q 不认识，已按 github 处理。可选：github / atomgit", raw)
+			"无法识别更新源「%s」，已按 GitHub（github）处理。", raw)
 	}
 	return info
 }
@@ -78,7 +78,7 @@ func (c *Core) SaveUpdateMirror(name string) UpdateMirrorInfo {
 	}
 	if _, ok := config.ParseUpdateMirror(name); !ok {
 		info := c.GetUpdateMirror()
-		info.Message = fmt.Sprintf("未保存：未知更新源 %q，可选：github / atomgit", strings.TrimSpace(name))
+		info.Message = fmt.Sprintf("未保存：无法识别的更新源「%s」，可选 GitHub（github）/ AtomGit（atomgit）。", strings.TrimSpace(name))
 		return info
 	}
 	if err := config.SaveUpdateMirror(c.DataDir, name); err != nil {

@@ -2,7 +2,7 @@
 	<view class="page-body">
 		<view class="page-head">
 			<view class="page-head-text">
-				<text class="page-title">日志</text>
+				<text class="page-title">日志与审计</text>
 				<text class="page-sub">{{ activeTab === 'audit' ? 'Hub 管理 API 的审计记录（按时间倒序）' : '本机 Hub 的最新日志' }}</text>
 			</view>
 			<view class="head-actions">
@@ -17,7 +17,7 @@
 
 		<view class="tab-row">
 			<view :class="['tab', activeTab === 'service' ? 'tab-active' : '']" hover-class="btn-hover" @click="switchTab('service')">
-				<text :class="['tab-text', activeTab === 'service' ? 'tab-text-active' : '']">服务日志</text>
+				<text :class="['tab-text', activeTab === 'service' ? 'tab-text-active' : '']">运行日志</text>
 			</view>
 			<view :class="['tab', activeTab === 'audit' ? 'tab-active' : '']" hover-class="btn-hover" @click="switchTab('audit')">
 				<text :class="['tab-text', activeTab === 'audit' ? 'tab-text-active' : '']">审计日志</text>
@@ -50,14 +50,17 @@
 				</view>
 
 				<view v-if="logs.truncated && lines.length > 0" class="result result-warn mt-10">
-					<text class="result-msg">日志较长，只返回了最后 200 行。</text>
+					<text class="result-msg">日志较长，仅显示最后 200 行；完整内容请点「打开所在文件夹」查看。</text>
 				</view>
 				<view v-if="logs.message && lines.length > 0" class="result result-warn mt-10">
 					<text class="result-msg">{{ logs.message }}</text>
 				</view>
+				<view v-if="logs.message && lines.length === 0 && logs.message.indexOf('失败') >= 0" class="result result-warn mt-10">
+					<text class="result-msg">{{ logs.message }}</text>
+				</view>
 
 				<view v-if="lines.length === 0" class="empty">
-					<text class="empty-text">还没有日志</text>
+					<text class="empty-text">还没有运行日志</text>
 					<text class="empty-sub">{{ emptyText }}</text>
 				</view>
 
@@ -78,9 +81,9 @@
 				<view class="card-head-row">
 					<view class="card-head-text">
 						<text class="card-title">审计日志</text>
-						<text class="card-sub">筛选留空表示不过滤；结果由 Hub 按时间倒序返回。</text>
+						<text class="card-sub">筛选留空表示不过滤；修改筛选后点「查询」；结果由 Hub 按时间倒序返回。</text>
 					</view>
-					<view class="badge badge-idle">
+					<view v-if="auditLoaded" class="badge badge-idle">
 						<text class="badge-text">{{ auditEntries.length }} 条</text>
 					</view>
 				</view>
@@ -88,14 +91,14 @@
 				<view class="audit-filters">
 					<view class="audit-filter-field">
 						<text class="field-label">主机</text>
-						<input class="input" :value="auditHost" placeholder="例如 local 或 n_138" placeholder-style="color:#6B6B73" @input="onAuditHostInput" />
+						<input class="input" :value="auditHost" placeholder="例如 local 或 n_138" placeholder-style="color:#6B6B73" @input="onAuditHostInput" @confirm="loadAudit" />
 					</view>
 					<view class="audit-filter-field">
 						<text class="field-label">动作</text>
-						<input class="input" :value="auditAction" placeholder="例如 shell.exec" placeholder-style="color:#6B6B73" @input="onAuditActionInput" />
+						<input class="input" :value="auditAction" placeholder="例如 shell.exec" placeholder-style="color:#6B6B73" @input="onAuditActionInput" @confirm="loadAudit" />
 					</view>
 					<view :class="['btn', 'btn-primary', 'audit-refresh', auditLoading ? 'btn-disabled' : '']" hover-class="btn-hover" @click="loadAudit">
-						<text class="btn-text btn-text-dark">{{ auditLoading ? '查询中…' : '刷新' }}</text>
+						<text class="btn-text btn-text-dark">{{ auditLoading ? '读取中…' : '查询' }}</text>
 					</view>
 				</view>
 
@@ -106,6 +109,14 @@
 				<view v-else-if="!audit.running" class="empty">
 					<text class="empty-text">Hub 审计日志不可用</text>
 					<text class="empty-sub">{{ val(audit.message) }}</text>
+					<view class="btn-row mt-10">
+						<view class="btn btn-primary" hover-class="btn-hover" @click="goOverview">
+							<text class="btn-text btn-text-dark">去概览启动 Hub</text>
+						</view>
+						<view class="btn btn-ghost btn-gap" hover-class="btn-hover" @click="goConfig">
+							<text class="btn-text">去配置检查令牌</text>
+						</view>
+					</view>
 				</view>
 
 				<view v-else-if="auditEntries.length === 0" class="empty">
@@ -119,7 +130,7 @@
 						<text class="audit-head-text c-session">会话</text>
 						<text class="audit-head-text c-host">主机</text>
 						<text class="audit-head-text c-action">动作</text>
-						<text class="audit-head-text c-duration audit-num">耗时(ms)</text>
+						<text class="audit-head-text c-duration audit-num">耗时（ms）</text>
 						<text class="audit-head-text c-exit audit-num">退出码</text>
 					</view>
 					<view v-for="(entry, idx) in auditEntries" :key="idx" class="audit-row">
@@ -132,7 +143,7 @@
 					</view>
 				</view>
 
-				<text v-if="audit.running && auditEntries.length > 0" class="tiny dim mt-6">显示最近 {{ auditEntries.length }} 条（最多请求 100 条）。</text>
+				<text v-if="audit.running && auditEntries.length > 0" class="tiny dim mt-6">显示最近 {{ auditEntries.length }} 条（最多 100 条）。</text>
 			</view>
 		</view>
 	</view>
@@ -140,7 +151,6 @@
 
 <script>
 	import { callHost, errorText, formatBytes, textOr } from '../lib/host'
-	import { hubLogEmptyText } from '../lib/hubModel'
 	import LoadingCard from './LoadingCard.uvue'
 	import ErrorCard from './ErrorCard.uvue'
 
@@ -149,6 +159,7 @@
 			LoadingCard,
 			ErrorCard
 		},
+		emits: ['navigate'],
 		data() {
 			return {
 				logs: {
@@ -173,6 +184,8 @@
 				},
 				auditHost: '',
 				auditAction: '',
+				auditAppliedHost: '',
+				auditAppliedAction: '',
 				auditLoading: false,
 				auditLoaded: false,
 				auditError: ''
@@ -195,9 +208,7 @@
 				return '还没有定位到日志文件'
 			},
 			emptyText() {
-				// GetLogs 与 node 共用，空态文案可能写「启动节点后…」；hub 页
-				// 统一改写成 Hub 角色，不改后端共用方法。
-				return hubLogEmptyText(this.logs && this.logs.message)
+				return '启动 Hub 并产生请求后，日志会自动出现在这里；也可以点右上角「打开所在文件夹」查看文件。'
 			},
 			currentLoading() {
 				return this.activeTab === 'audit' ? this.auditLoading : this.loading
@@ -222,6 +233,12 @@
 			val(value) {
 				return textOr(value, '—')
 			},
+			goOverview() {
+				this.$emit('navigate', 'hub-overview')
+			},
+			goConfig() {
+				this.$emit('navigate', 'hub-config')
+			},
 			num(value) {
 				if (value === null || value === undefined || value === '') {
 					return '0'
@@ -236,8 +253,12 @@
 					return
 				}
 				this.activeTab = tab
-				if (tab === 'audit' && !this.auditLoaded) {
-					this.loadAudit()
+				if (tab === 'audit') {
+					const host = String(this.auditHost || '').trim()
+					const action = String(this.auditAction || '').trim()
+					if (!this.auditLoaded || host !== this.auditAppliedHost || action !== this.auditAppliedAction) {
+						this.loadAudit()
+					}
 				}
 			},
 			refreshCurrent() {
@@ -262,6 +283,8 @@
 				try {
 					const host = String(this.auditHost || '').trim()
 					const action = String(this.auditAction || '').trim()
+					this.auditAppliedHost = host
+					this.auditAppliedAction = action
 					// 100 is the page size; the hub caps its own /audit at 1000.
 					const r = await callHost('GetAudit', 100, host, action)
 					const data = r || {}

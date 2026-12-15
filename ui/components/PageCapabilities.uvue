@@ -13,7 +13,7 @@
 		<ErrorCard v-if="error" :message="error" :on-retry="load" />
 
 		<view v-if="notice" :class="['result', noticeOK ? 'result-ok' : 'result-error']">
-			<text class="result-title">{{ noticeOK ? '已保存' : '操作未完成' }}</text>
+			<text class="result-title">{{ noticeOK ? '操作成功' : '操作未完成' }}</text>
 			<text class="result-msg">{{ notice }}</text>
 		</view>
 
@@ -30,8 +30,8 @@
 
 			<LoadingCard v-if="loading && caps.length === 0" />
 			<view v-else-if="caps.length === 0" class="empty">
-				<text class="empty-text">后端没有返回任何能力</text>
-				<text class="empty-sub">executor.ImplementedCaps() 为空，或当前构建裁剪了执行器。</text>
+				<text class="empty-text">当前版本没有可用能力</text>
+				<text class="empty-sub">请确认节点已正确启动并升级到最新版本，然后点右上角「刷新」重试；仍为空请查看「日志与审计」。</text>
 			</view>
 			<view v-else>
 				<view v-for="cap in caps" :key="cap.name" class="cap-row">
@@ -66,7 +66,7 @@
 
 		<view v-if="policyLoaded && shellEnabled && (!loading || caps.length > 0)" class="card">
 			<text class="card-title">shell.exec 细则</text>
-			<text class="card-sub">命令按前缀匹配；留空表示不限制，同时配置时黑名单优先。</text>
+			<text class="card-sub">命令按前缀匹配；留空表示不限制；同时配置时黑名单优先。</text>
 
 			<view class="field">
 				<text class="field-label">命令白名单</text>
@@ -78,7 +78,9 @@
 				<textarea class="input textarea" :value="shellDenyText" :disabled="busy !== ''" placeholder="一行一个命令前缀，例如 rm" placeholder-style="color:#6B6B73" @input="onShellDenyInput" />
 			</view>
 
-			<text class="field-hint">两者都空表示不限制；同时配置时黑名单优先。</text>
+			<view v-if="cardNotice.shell.message" :class="['result', cardNotice.shell.ok ? 'result-ok' : 'result-error', 'card-result']">
+				<text class="result-msg">{{ cardNotice.shell.message }}</text>
+			</view>
 			<view class="btn-row mt-10">
 				<view :class="['btn', 'btn-primary', busy !== '' ? 'btn-disabled' : '']" hover-class="btn-hover" @click="saveShellPolicy">
 					<text class="btn-text btn-text-dark">{{ busy === 'shell' ? '保存中…' : '保存' }}</text>
@@ -95,6 +97,9 @@
 				<textarea class="input textarea" :value="fsPathsText" :disabled="busy !== ''" placeholder="一行一个路径前缀，例如 C:\Projects\talon\tmp" placeholder-style="color:#6B6B73" @input="onFsPathsInput" />
 				<text class="field-hint">空表示不限制。</text>
 			</view>
+			<view v-if="cardNotice.fs.message" :class="['result', cardNotice.fs.ok ? 'result-ok' : 'result-error', 'card-result']">
+				<text class="result-msg">{{ cardNotice.fs.message }}</text>
+			</view>
 			<view class="btn-row mt-10">
 				<view :class="['btn', 'btn-primary', busy !== '' ? 'btn-disabled' : '']" hover-class="btn-hover" @click="saveFsPolicy">
 					<text class="btn-text btn-text-dark">{{ busy === 'fs' ? '保存中…' : '保存' }}</text>
@@ -108,6 +113,7 @@
 			<view class="field">
 				<text class="field-label">超时上限（秒）</text>
 				<input class="input timeout-input" type="number" :value="timeoutText" :disabled="busy !== ''" placeholder="0" placeholder-style="color:#6B6B73" @input="onTimeoutInput" />
+				<text v-if="timeoutError" class="field-error">{{ timeoutError }}</text>
 				<text class="field-hint">0 表示使用默认值（shell.exec 默认 30 秒）。</text>
 			</view>
 
@@ -136,6 +142,9 @@
 				<view :class="['btn', 'btn-primary', busy !== '' ? 'btn-disabled' : '']" hover-class="btn-hover" @click="saveExecPolicy">
 					<text class="btn-text btn-text-dark">{{ busy === 'exec' ? '保存中…' : '保存' }}</text>
 				</view>
+			</view>
+			<view v-if="cardNotice.exec.message" :class="['result', cardNotice.exec.ok ? 'result-ok' : 'result-error', 'card-result']">
+				<text class="result-msg">{{ cardNotice.exec.message }}</text>
 			</view>
 		</view>
 
@@ -175,6 +184,12 @@
 				shellDenyText: '',
 				fsPathsText: '',
 				timeoutText: '0',
+				timeoutError: '',
+				cardNotice: {
+					shell: { ok: true, message: '' },
+					fs: { ok: true, message: '' },
+					exec: { ok: true, message: '' }
+				},
 				loading: true,
 				busy: '',
 				policyLoaded: false,
@@ -226,6 +241,7 @@
 				this.loading = true
 				this.error = ''
 				this.notice = ''
+				this.clearCardNotices()
 				this.elevatedConfirm = false
 				this.policyLoaded = false
 				try {
@@ -273,6 +289,19 @@
 				this.shellDenyText = this.listToLines(this.policy.shellDenylist)
 				this.fsPathsText = this.listToLines(this.policy.fsAllowPaths)
 				this.timeoutText = String(this.policy.execTimeoutSeconds || 0)
+				this.timeoutError = ''
+			},
+			setCardNotice(section, ok, message) {
+				const next = Object.assign({}, this.cardNotice)
+				next[section] = { ok: !!ok, message: message || '' }
+				this.cardNotice = next
+			},
+			clearCardNotices() {
+				this.cardNotice = {
+					shell: { ok: true, message: '' },
+					fs: { ok: true, message: '' },
+					exec: { ok: true, message: '' }
+				}
 			},
 			applyResult(r, fallbackMessage) {
 				const data = r || {}
@@ -316,6 +345,16 @@
 			},
 			onTimeoutInput(e) {
 				this.timeoutText = e && e.detail ? e.detail.value : ''
+				this.timeoutError = ''
+			},
+			validateTimeout() {
+				const raw = String(this.timeoutText || '').trim()
+				if (!/^\d+$/.test(raw)) {
+					this.timeoutError = '超时上限必须是非负整数（秒）'
+					return false
+				}
+				this.timeoutError = ''
+				return true
 			},
 			async saveShellPolicy() {
 				if (this.busy) {
@@ -325,10 +364,12 @@
 				this.notice = ''
 				try {
 					const r = await callHost('SaveShellPolicy', this.linesToList(this.shellAllowText), this.linesToList(this.shellDenyText))
-					this.applyResult(r, '已保存 shell.exec 细则。')
+					const ok = this.applyResult(r, '已保存 shell.exec 细则。')
+					this.setCardNotice('shell', ok, this.notice)
 				} catch (err) {
 					this.noticeOK = false
 					this.notice = errorText(err)
+					this.setCardNotice('shell', false, this.notice)
 				} finally {
 					this.busy = ''
 				}
@@ -341,10 +382,12 @@
 				this.notice = ''
 				try {
 					const r = await callHost('SaveFsAllowPaths', this.linesToList(this.fsPathsText))
-					this.applyResult(r, '已保存 fs.* 允许路径。')
+					const ok = this.applyResult(r, '已保存 fs.* 允许路径。')
+					this.setCardNotice('fs', ok, this.notice)
 				} catch (err) {
 					this.noticeOK = false
 					this.notice = errorText(err)
+					this.setCardNotice('fs', false, this.notice)
 				} finally {
 					this.busy = ''
 				}
@@ -360,15 +403,23 @@
 				if (this.busy) {
 					return
 				}
+				if (!this.validateTimeout()) {
+					this.noticeOK = false
+					this.notice = this.timeoutError
+					this.setCardNotice('exec', false, this.timeoutError)
+					return
+				}
 				this.elevatedConfirm = false
 				this.busy = 'exec'
 				this.notice = ''
 				try {
 					const r = await callHost('SaveExecPolicy', this.parsedTimeout(), !!this.policy.allowElevated)
-					this.applyResult(r, '已保存执行策略。')
+					const ok = this.applyResult(r, '已保存执行策略。')
+					this.setCardNotice('exec', ok, this.notice)
 				} catch (err) {
 					this.noticeOK = false
 					this.notice = errorText(err)
+					this.setCardNotice('exec', false, this.notice)
 				} finally {
 					this.busy = ''
 				}
@@ -400,17 +451,25 @@
 				if (this.busy) {
 					return
 				}
+				if (!this.validateTimeout()) {
+					this.noticeOK = false
+					this.notice = this.timeoutError
+					this.setCardNotice('exec', false, this.timeoutError)
+					return
+				}
 				this.busy = 'exec'
 				this.notice = ''
 				try {
 					const r = await callHost('SaveExecPolicy', this.parsedTimeout(), !!enabled)
 					const ok = this.applyResult(r, enabled ? '已允许以管理员权限执行。' : '已关闭以管理员权限执行。')
+					this.setCardNotice('exec', ok, this.notice)
 					if (!ok) {
 						this.policy = Object.assign({}, this.policy)
 					}
 				} catch (err) {
 					this.noticeOK = false
 					this.notice = errorText(err)
+					this.setCardNotice('exec', false, this.notice)
 					this.policy = Object.assign({}, this.policy)
 				} finally {
 					this.busy = ''
@@ -547,5 +606,16 @@
 		color: #9A9AA2;
 		line-height: 18px;
 		margin-top: 4px;
+	}
+
+	.field-error {
+		font-size: 11px;
+		color: #FCA5A5;
+		line-height: 16px;
+		margin-top: 4px;
+	}
+
+	.card-result {
+		margin-top: 8px;
 	}
 </style>

@@ -3,7 +3,7 @@
 		<view class="page-head">
 			<view class="page-head-text">
 				<text class="page-title">启动</text>
-				<text class="page-sub">随系统登录启动与启动行为</text>
+				<text class="page-sub">开机自启与启动行为</text>
 			</view>
 			<view class="btn btn-ghost" hover-class="btn-hover" @click="load">
 				<text class="btn-text">{{ loading ? '读取中…' : '刷新' }}</text>
@@ -20,15 +20,15 @@
 		</view>
 
 		<view v-if="!loading && info.supported === false" class="result result-warn">
-			<text class="result-title">当前环境不支持自启设置</text>
-			<text class="result-msg">{{ info.message || '后端未检测到可用的开机自启机制。' }}</text>
+			<text class="result-title">当前环境不支持开机自启设置</text>
+			<text class="result-msg">{{ info.message || '未检测到可用的开机自启机制。' }}</text>
 		</view>
 
 		<view class="card">
 			<view class="switch-row">
 				<view class="switch-text">
-					<text class="row-title">随系统登录自启</text>
-					<text class="row-desc">登录后自动启动节点；具体机制由平台决定。</text>
+					<text class="row-title">开机自启</text>
+					<text class="row-desc">开启后下次登录生效；关闭后下次登录不再启动节点。</text>
 				</view>
 				<switch :checked="!!info.autostartEnabled" :disabled="!info.supported || busy !== ''" color="#4ADE80" @change="onAutostart" />
 			</view>
@@ -60,7 +60,6 @@
 				<view :class="['badge', info.crashRestartSupported ? (info.crashRestart ? 'badge-ok' : 'badge-idle') : 'badge-warn']">
 					<text class="badge-text">{{ info.crashRestartSupported ? (info.crashRestart ? '已开启' : '已关闭') : '不支持' }}</text>
 				</view>
-				<text class="switch-foot-text">crash_restart</text>
 			</view>
 
 			<view class="switch-row policy-row">
@@ -74,19 +73,19 @@
 				<view :class="['badge', info.startMinimized ? 'badge-ok' : 'badge-idle']">
 					<text class="badge-text">{{ info.startMinimized ? '已开启' : '已关闭' }}</text>
 				</view>
-				<text class="switch-foot-text">start_minimized（唯一配置键）</text>
 			</view>
 
 			<view class="policy-input-row policy-row">
 				<view class="switch-text">
-					<text class="row-title">空闲暂停</text>
-					<text class="row-desc">0 表示不暂停；暂停后 sys.info 仍可唤醒。</text>
+					<text class="row-title">空闲时暂停调用</text>
+					<text class="row-desc">节点空闲超过设定分钟数后，暂停除系统信息（sys.info）外的能力调用；0 表示不暂停。</text>
 				</view>
 				<view class="policy-input-wrap">
-					<input class="input policy-input" type="number" :value="idleText" :disabled="busy !== ''" placeholder="0" placeholder-style="color:#6B6B73" @input="onIdleInput" />
+					<input class="input policy-input" type="number" :value="idleText" :disabled="busy !== ''" placeholder="0" placeholder-style="color:#6B6B73" @input="onIdleInput" @blur="validateIdleOnBlur" />
 					<text class="policy-unit">分钟</text>
 				</view>
 			</view>
+			<text v-if="idleError" class="field-error policy-error">{{ idleError }}</text>
 
 			<view class="policy-input-row">
 				<view class="switch-text">
@@ -94,10 +93,11 @@
 					<text class="row-desc">0-300，开机后延迟启动。</text>
 				</view>
 				<view class="policy-input-wrap">
-					<input class="input policy-input" type="number" :value="delayText" :disabled="busy !== ''" placeholder="0" placeholder-style="color:#6B6B73" @input="onDelayInput" />
+					<input class="input policy-input" type="number" :value="delayText" :disabled="busy !== ''" placeholder="0" placeholder-style="color:#6B6B73" @input="onDelayInput" @blur="validateDelayOnBlur" />
 					<text class="policy-unit">秒</text>
 				</view>
 			</view>
+			<text v-if="delayError" class="field-error policy-error">{{ delayError }}</text>
 
 			<view class="btn-row mt-10">
 				<view :class="['btn', 'btn-primary', busy === 'policy' ? 'btn-disabled' : '']" hover-class="btn-hover" @click="saveStartupPolicy">
@@ -112,13 +112,16 @@
 			<view class="card-head-row">
 				<view class="card-head-text">
 					<text class="card-title">服务状态</text>
-					<text class="card-sub">控制本机 node 进程；不会修改自启项或 config.toml。</text>
+					<text class="card-sub">控制本机节点进程；不会修改开机自启项或 config.toml。</text>
 				</view>
-				<view :class="['badge', serviceTone]">
+				<view v-if="serviceLoaded" :class="['badge', serviceTone]">
 					<text class="badge-text">{{ serviceStateShort }}</text>
 				</view>
 			</view>
 
+			<LoadingCard v-if="!serviceLoaded" text="正在检测服务状态…" />
+
+			<view v-if="serviceLoaded">
 			<view class="service-state-row">
 				<view :class="['service-dot', serviceDotClass]"></view>
 				<text class="service-state-text">{{ serviceStateText }}</text>
@@ -138,7 +141,7 @@
 
 			<view v-if="showStopConfirm" class="result result-warn mt-10">
 				<text class="result-title">确认停止节点服务？</text>
-				<text class="result-msg">停止后 Hub 会显示此节点离线，重启后自动恢复。停止不会删除开机自启项，也不会修改配置。</text>
+				<text class="result-msg">停止后 Hub 会显示此节点离线；再次点「启动服务」后自动恢复。停止不会删除开机自启项，也不会修改配置。</text>
 				<view class="btn-row">
 					<view class="btn" hover-class="btn-hover" @click="cancelStop">
 						<text class="btn-text">取消</text>
@@ -163,8 +166,7 @@
 					<text class="btn-text btn-text-danger">停止服务</text>
 				</view>
 			</view>
-
-			<text class="tiny dim mt-6">停止后 Hub 会显示此节点离线，重启后自动恢复。服务启停只作用于 node 进程，不会改动自启项与配置。</text>
+			</view>
 		</view>
 
 		<view class="card">
@@ -218,8 +220,6 @@
 				<text class="value mono">{{ val(info.settingsFile) }}</text>
 			</view>
 		</view>
-
-		<text class="tiny dim">开机自启由系统登录项管理；修改后通常在下一次登录时生效。</text>
 		</view>
 	</view>
 </template>
@@ -241,15 +241,19 @@
 				loading: true,
 				busy: '',
 				notice: '',
+				noticeOK: true,
 				error: '',
 				idleText: '0',
 				delayText: '0',
+				idleError: '',
+				delayError: '',
 				service: {
 					state: 'unknown',
 					pid: 0,
 					since: '',
 					detail: ''
 				},
+				serviceLoaded: false,
 				serviceLoading: false,
 				serviceBusy: '',
 				serviceNotice: '',
@@ -290,14 +294,10 @@
 				return 'badge-idle'
 			},
 			noticeClass() {
-				const s = this.notice || ''
-				if (s.indexOf('失败') >= 0 || s.indexOf('无法') >= 0 || s.indexOf('请先') >= 0 || s.indexOf('不支持') >= 0) {
-					return 'result-error'
-				}
-				return 'result-ok'
+				return this.noticeOK ? 'result-ok' : 'result-error'
 			},
 			noticeTitle() {
-				return this.noticeClass === 'result-error' ? '操作未完成' : '已更新'
+				return this.noticeOK ? '已更新' : '操作未完成'
 			},
 			serviceStateShort() {
 				const state = this.service && this.service.state ? this.service.state : 'unknown'
@@ -395,6 +395,42 @@
 				this.info = r || {}
 				this.idleText = String(typeof this.info.idlePauseMinutes === 'number' ? this.info.idlePauseMinutes : 0)
 				this.delayText = String(typeof this.info.startupDelaySeconds === 'number' ? this.info.startupDelaySeconds : 0)
+				this.idleError = ''
+				this.delayError = ''
+			},
+			savedIdleText() {
+				return String(typeof this.info.idlePauseMinutes === 'number' ? this.info.idlePauseMinutes : 0)
+			},
+			savedDelayText() {
+				return String(typeof this.info.startupDelaySeconds === 'number' ? this.info.startupDelaySeconds : 0)
+			},
+			validateIdle() {
+				const raw = String(this.idleText || '').trim()
+				if (!/^\d+$/.test(raw)) {
+					this.idleError = '请输入非负整数（分钟）'
+					return false
+				}
+				this.idleError = ''
+				return true
+			},
+			validateDelay() {
+				const raw = String(this.delayText || '').trim()
+				if (!/^\d+$/.test(raw) || Number(raw) > 300) {
+					this.delayError = '请输入 0-300 的整数（秒）'
+					return false
+				}
+				this.delayError = ''
+				return true
+			},
+			validateIdleOnBlur() {
+				if (!this.validateIdle()) {
+					this.idleText = this.savedIdleText()
+				}
+			},
+			validateDelayOnBlur() {
+				if (!this.validateDelay()) {
+					this.delayText = this.savedDelayText()
+				}
 			},
 			idleValue() {
 				const n = Number(String(this.idleText || '').trim())
@@ -412,7 +448,9 @@
 				this.notice = ''
 				try {
 					const r = await callHost('SaveStartupPolicy', crashRestart, idleMinutes, delaySeconds)
-					if (r && r.ok) {
+					const ok = !!(r && r.ok)
+					this.noticeOK = ok
+					if (ok) {
 						this.applyInfo(r)
 					} else {
 						this.info = r || this.info
@@ -421,8 +459,9 @@
 							this.delayText = String(typeof this.info.startupDelaySeconds === 'number' ? this.info.startupDelaySeconds : delaySeconds)
 						}
 					}
-					this.notice = (r && r.message) || (r && r.ok ? '已保存启动策略；下次启动生效。' : '保存失败。')
+					this.notice = (r && r.message) || (ok ? '已保存启动策略；下次启动生效。' : '保存失败。')
 				} catch (err) {
+					this.noticeOK = false
 					this.notice = errorText(err)
 				} finally {
 					this.busy = ''
@@ -430,15 +469,23 @@
 			},
 			onIdleInput(e) {
 				this.idleText = e && e.detail ? String(e.detail.value || '') : ''
+				this.idleError = ''
 			},
 			onDelayInput(e) {
 				this.delayText = e && e.detail ? String(e.detail.value || '') : ''
+				this.delayError = ''
 			},
 			saveStartupPolicy() {
+				if (!this.validateIdle() || !this.validateDelay()) {
+					return
+				}
 				return this.applyPolicy(!!this.info.crashRestart, this.idleValue(), this.delayValue(), true)
 			},
 			onCrashRestart(e) {
 				if (!this.info.crashRestartSupported || this.busy) {
+					return
+				}
+				if (!this.validateIdle() || !this.validateDelay()) {
 					return
 				}
 				const enabled = e && e.detail ? !!e.detail.value : false
@@ -454,9 +501,12 @@
 				try {
 					const r = await callHost('SetAutostart', enabled)
 					this.info = r || {}
-					this.notice = (r && r.message) || (enabled ? '已写入开机自启。' : '已删除开机自启项。')
+					const ok = !!(r && r.ok)
+					this.noticeOK = ok
+					this.notice = (r && r.message) || (ok ? (enabled ? '已写入开机自启。' : '已删除开机自启项。') : '操作未完成。')
 				} catch (err) {
-					this.error = errorText(err)
+					this.noticeOK = false
+					this.notice = errorText(err)
 					await this.load()
 				} finally {
 					this.busy = ''
@@ -471,10 +521,15 @@
 				this.notice = ''
 				try {
 					const r = await callHost('SetStartMinimized', enabled)
-					this.applyInfo(r || {})
-					this.notice = (r && r.message) || (enabled ? '已开启启动后只留托盘。' : '已关闭启动后只留托盘。')
+					const ok = !!(r && r.ok)
+					this.noticeOK = ok
+					if (ok) {
+						this.applyInfo(r || {})
+					}
+					this.notice = (r && r.message) || (ok ? (enabled ? '已开启启动后只留托盘。' : '已关闭启动后只留托盘。') : '操作未完成。')
 				} catch (err) {
-					this.error = errorText(err)
+					this.noticeOK = false
+					this.notice = errorText(err)
 					await this.load()
 				} finally {
 					this.busy = ''
@@ -499,6 +554,7 @@
 					}
 				} finally {
 					this.serviceLoading = false
+					this.serviceLoaded = true
 					if (!silent && this.serviceBusy === 'probe') {
 						this.serviceBusy = ''
 					}
@@ -547,7 +603,7 @@
 					if (!r || !r.ok) {
 						this.serviceBusy = ''
 						this.serviceNoticeOK = false
-						this.serviceNotice = (r && r.message) || '后端没有返回重启结果。'
+						this.serviceNotice = (r && r.message) || '操作失败，未收到结果。请点「刷新状态」重试；仍失败请查看「日志与审计」。'
 						return
 					}
 					this.beginWaiting('restart', r.message)
@@ -571,7 +627,7 @@
 					if (!r || !r.ok) {
 						this.serviceBusy = ''
 						this.serviceNoticeOK = false
-						this.serviceNotice = (r && r.message) || '后端没有返回启动结果。'
+						this.serviceNotice = (r && r.message) || '操作失败，未收到结果。请点「刷新状态」重试；仍失败请查看「日志与审计」。'
 						return
 					}
 					this.beginWaiting('start', r.message)
@@ -615,7 +671,7 @@
 						this.serviceNotice = (r && r.message) || '节点服务已停止。'
 					} else {
 						this.serviceNoticeOK = false
-						this.serviceNotice = (r && r.message) || '后端没有返回停止结果。'
+						this.serviceNotice = (r && r.message) || '操作失败，未收到结果。请点「刷新状态」重试；仍失败请查看「日志与审计」。'
 					}
 				} catch (e) {
 					this.serviceNoticeOK = false
@@ -769,5 +825,16 @@
 	.service-detail {
 		line-height: 18px;
 		word-break: break-all;
+	}
+
+	.field-error {
+		font-size: 11px;
+		color: #FCA5A5;
+		line-height: 16px;
+		margin-top: 4px;
+	}
+
+	.policy-error {
+		margin-left: 0;
 	}
 </style>

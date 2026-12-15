@@ -10,7 +10,7 @@
 			</view>
 		</view>
 
-		<ErrorCard v-if="error" :message="error" :on-retry="loadVersion" title="操作失败" />
+		<ErrorCard v-if="error" :message="error" :on-retry="loadVersion" title="读取版本失败" />
 
 		<view v-if="actionResult.title" :class="['result', actionResult.tone === 'ok' ? 'result-ok' : 'result-error']">
 			<text class="result-title">{{ actionResult.title }}</text>
@@ -26,12 +26,12 @@
 					<text class="version-sub">Hub 管理</text>
 				</view>
 				<view class="badge badge-ok">
-					<text class="badge-text">v{{ val(version.current) }}</text>
+					<text class="badge-text">{{ version.current ? 'v' + version.current : '—' }}</text>
 				</view>
 			</view>
 			<view class="kv">
 				<text class="label">版本</text>
-				<text class="value">{{ val(version.current) }}</text>
+				<text class="value">{{ version.current ? 'v' + version.current : '—' }}</text>
 			</view>
 			<view class="kv">
 				<text class="label">协议</text>
@@ -67,14 +67,14 @@
 			<view v-else>
 				<view class="kv">
 					<text class="label">当前版本</text>
-					<text class="value">{{ val(updateInfo.current) }}</text>
+					<text class="value">{{ updateInfo.current ? 'v' + updateInfo.current : '—' }}</text>
 				</view>
 				<view class="kv">
 					<text class="label">最新版本</text>
-					<text class="value">{{ val(updateInfo.latest) }}</text>
+					<text class="value">{{ updateInfo.latest ? 'v' + updateInfo.latest : '—' }}</text>
 				</view>
 				<view class="kv">
-					<text class="label">是否有更新</text>
+					<text class="label">更新状态</text>
 					<view class="value-row">
 						<view :class="['badge', updateInfo.available ? 'badge-ok' : 'badge-idle']">
 							<text class="badge-text">{{ updateInfo.available ? '有可用更新' : '已是最新' }}</text>
@@ -105,17 +105,26 @@
 
 			<view v-if="applying" class="result result-warn mt-10">
 				<text class="result-title">正在执行更新…</text>
-				<text class="result-msg">正在下载并替换 talon.exe，请勿关闭窗口。</text>
+				<text class="result-msg">正在下载并替换当前程序文件（talon.exe / talon），请勿关闭窗口。</text>
 			</view>
 
 			<view v-if="updateResult" :class="['result', updateResult.ok ? 'result-ok' : 'result-error', 'mt-10']">
 				<text class="result-title">{{ updateResult.ok ? '更新完成' : '更新失败' }}</text>
 				<text class="result-msg">{{ val(updateResult.message) }}</text>
-				<text class="result-detail">版本：{{ val(updateResult.previous) }} → {{ val(updateResult.updated) }} · Hub 重启：{{ updateResult.nodeRestarted ? '是' : '否' }}</text>
+				<text v-if="updateResult.ok" class="result-detail">版本：{{ updateResult.previous ? 'v' + updateResult.previous : '—' }} → {{ updateResult.updated ? 'v' + updateResult.updated : '—' }} · Hub 重启：{{ updateResult.nodeRestarted ? '是' : '否' }}</text>
+				<text v-else class="result-detail">当前版本未变。</text>
+				<view v-if="!updateResult.ok && canApply" class="btn-row mt-10">
+					<view class="btn btn-danger" hover-class="btn-hover" @click="askUpdate">
+						<text class="btn-text btn-text-danger">重新更新</text>
+					</view>
+				</view>
 			</view>
 
 			<view class="btn-row">
-				<view :class="['btn', 'btn-danger', !canApply || applying ? 'btn-disabled' : '']" hover-class="btn-hover" @click="askUpdate">
+				<view v-if="updateInfo && !updateInfo.available" class="badge badge-idle">
+					<text class="badge-text">已是最新，无需更新</text>
+				</view>
+				<view v-else :class="['btn', 'btn-danger', !canApply || applying ? 'btn-disabled' : '']" hover-class="btn-hover" @click="askUpdate">
 					<text class="btn-text btn-text-danger">{{ applying ? '更新中…' : '执行更新' }}</text>
 				</view>
 			</view>
@@ -126,7 +135,7 @@
 				<text class="modal-title">确认执行更新？</text>
 				<text class="modal-text">{{ confirmText }}</text>
 				<view class="modal-warn">
-					<text class="modal-warn-text">更新会下载新版本并替换 talon.exe，可能重启 Hub 进程。此操作不可撤销。</text>
+					<text class="modal-warn-text">更新会下载新版本并替换当前程序文件（talon.exe / talon），可能重启 Hub 进程。此操作不可撤销。</text>
 				</view>
 				<view class="modal-actions">
 					<view class="btn" hover-class="btn-hover" @click="cancelUpdate">
@@ -180,7 +189,7 @@
 			},
 			confirmText() {
 				const latest = this.updateInfo && this.updateInfo.latest ? this.updateInfo.latest : '新版本'
-				return '准备更新到 ' + latest + '。确认后会立即下载并替换当前 talon.exe。'
+				return '准备更新到 ' + latest + '。确认后会立即下载并替换当前程序文件（talon.exe / talon）。'
 			}
 		},
 		mounted() {
@@ -219,21 +228,34 @@
 				this.setAction('', '', '')
 				try {
 					const info = await callHost('CheckUpdate')
-					this.updateInfo = info || {}
-					this.updateResult = null
+					const data = info || {}
+					const msg = textOr(data.message, '')
+					if (msg.indexOf('检查更新失败') === 0 || msg.indexOf('没有测试版清单') >= 0) {
+						this.updateInfo = null
+						this.updateResult = null
+						this.setAction('error', '检查更新失败', msg)
+					} else {
+						this.updateInfo = data
+						this.updateResult = null
+					}
 				} catch (e) {
+					this.updateInfo = null
+					this.updateResult = null
 					this.setAction('error', '检查更新失败', errorText(e))
 				} finally {
 					this.checking = false
 				}
 			},
 			askUpdate() {
+				if (this.checking) {
+					this.setAction('error', '正在检查更新', '请等检查结束后再执行更新。')
+					return
+				}
+				if (this.applying) {
+					this.setAction('error', '正在更新', '请等待当前更新完成后再试。')
+					return
+				}
 				if (!this.canApply) {
-					if (!this.updateInfo || !this.updateInfo.available) {
-						this.setAction('error', '没有可用更新', '请先检查更新，确认有新版本后再执行。')
-					} else if (this.checking) {
-						this.setAction('error', '正在检查更新', '请等检查结束后再执行更新。')
-					}
 					return
 				}
 				this.showConfirm = true
@@ -251,9 +273,17 @@
 				this.setAction('', '', '')
 				try {
 					const r = await callHost('ApplyUpdate', true)
-					this.updateResult = r || {}
+					this.updateResult = r || {
+						ok: false,
+						message: '更新失败，未收到结果。请重试一次；仍失败请查看「日志与审计」。',
+						previous: '',
+						updated: '',
+						nodeRestarted: false
+					}
 					if (!r || !r.ok) {
-						this.error = (r && r.message) || '后端没有返回更新结果。'
+						if (!this.updateResult.message) {
+							this.updateResult.message = '更新失败，未收到结果。请重试一次；仍失败请查看「日志与审计」。'
+						}
 					} else {
 						if (this.updateInfo) {
 							this.updateInfo.available = false
@@ -270,7 +300,6 @@
 						updated: '',
 						nodeRestarted: false
 					}
-					this.error = errorText(e)
 				} finally {
 					this.applying = false
 				}

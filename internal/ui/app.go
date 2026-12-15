@@ -92,22 +92,23 @@ func NewCore(dataDir string) *Core {
 
 // Overview is everything the overview page shows.
 type Overview struct {
-	State           string `json:"state"` // online | offline | pending | unconfigured | unknown
-	StateLabel      string `json:"stateLabel"`
-	StatusDetail    string `json:"statusDetail"`
-	HubURL          string `json:"hubUrl"`
-	NodeName        string `json:"nodeName"`
-	NodeID          string `json:"nodeId"`
-	Version         string `json:"version"`
-	LastSeen        string `json:"lastSeen"`
-	LastSeenLabel   string `json:"lastSeenLabel"`
-	LastSeenUnix    int64  `json:"lastSeenUnix"`
-	HubReachable    bool   `json:"hubReachable"`
-	HubVersion      string `json:"hubVersion"`
-	HubProtocol     int    `json:"hubProtocol"`
-	TokenConfigured bool   `json:"tokenConfigured"`
-	DataDir         string `json:"dataDir"`
-	ConfigPath      string `json:"configPath"`
+	State             string `json:"state"` // online | offline | pending | unconfigured | unknown
+	StateLabel        string `json:"stateLabel"`
+	StatusDetail      string `json:"statusDetail"`
+	HubURL            string `json:"hubUrl"`
+	NodeName          string `json:"nodeName"`
+	NodeID            string `json:"nodeId"`
+	Version           string `json:"version"`
+	LastSeen          string `json:"lastSeen"`
+	LastSeenLabel     string `json:"lastSeenLabel"`
+	LastSeenUnix      int64  `json:"lastSeenUnix"`
+	HubReachable      bool   `json:"hubReachable"`
+	HubReachableKnown bool   `json:"hubReachableKnown"`
+	HubVersion        string `json:"hubVersion"`
+	HubProtocol       int    `json:"hubProtocol"`
+	TokenConfigured   bool   `json:"tokenConfigured"`
+	DataDir           string `json:"dataDir"`
+	ConfigPath        string `json:"configPath"`
 }
 
 type nodeRecord struct {
@@ -207,6 +208,7 @@ func (c *Core) GetOverview() Overview {
 	if healthErr != nil {
 		out.State = "offline"
 		out.StateLabel = "离线"
+		out.HubReachableKnown = true
 		out.StatusDetail = "Hub 未运行（" + c.HubAPI + "）：" + healthErr.Error()
 		out.LastSeenLabel = "最近连接"
 		return out
@@ -222,7 +224,7 @@ func (c *Core) GetOverview() Overview {
 	if token == "" {
 		out.State = "unknown"
 		out.StateLabel = "状态未知"
-		out.StatusDetail = "Hub 在线，但 config.toml 里没有可用于管理 API 的令牌。"
+		out.StatusDetail = "Hub 在线，但还没有配置可用于管理 API 的令牌。请打开「连接」页填写共享令牌。"
 		out.LastSeenLabel = "最近连接"
 		return out
 	}
@@ -240,7 +242,7 @@ func (c *Core) GetOverview() Overview {
 	if !ok {
 		out.State = "offline"
 		out.StateLabel = "离线"
-		out.StatusDetail = "Hub 在线，但节点表里还没有这台机器。启动 `talon node` 后会自动登记。"
+		out.StatusDetail = "Hub 在线，但节点表里还没有这台机器。启动 talon node 后会自动登记。"
 		out.LastSeenLabel = "最近连接"
 		return out
 	}
@@ -335,6 +337,17 @@ func (c *Core) fetchNodes(token string) ([]nodeRecord, error) {
 func friendlyNetworkError(err error) error {
 	var op *net.OpError
 	if errors.As(err, &op) {
+		lower := strings.ToLower(op.Err.Error())
+		switch {
+		case strings.Contains(lower, "refused"):
+			return fmt.Errorf("连接被拒绝")
+		case strings.Contains(lower, "no such host"):
+			return fmt.Errorf("找不到主机")
+		case strings.Contains(lower, "timeout"), strings.Contains(lower, "deadline exceeded"):
+			return fmt.Errorf("连接超时")
+		case strings.Contains(lower, "cannot assign requested address"):
+			return fmt.Errorf("无法分配本地地址")
+		}
 		return fmt.Errorf("连接失败（%s）", op.Err)
 	}
 	return err
@@ -463,7 +476,7 @@ func (c *Core) SaveConnection(hub, token, name string) SaveResult {
 	// 重启后节点直接认证失败。所以这里一律沿用已有值，只有真填了新值才覆盖。
 	effective, ok := resolveTokenValue(token, existing.Token)
 	if !ok {
-		res.Message = "令牌不能为空，且这台机器上还没有已保存的令牌。"
+		res.Message = "共享令牌不能为空，且这台机器上还没有已保存的令牌。"
 		return res
 	}
 	if err := config.SaveNode(c.DataDir, config.Values{
@@ -507,7 +520,7 @@ func (c *Core) TestConnection(hub, token string) TestResult {
 	values, _ := config.Load(c.DataDir)
 	effective, ok := resolveTokenValue(token, values.Token)
 	if !ok {
-		return TestResult{Message: "令牌不能为空，且这台机器上还没有已保存的令牌。"}
+		return TestResult{Message: "共享令牌不能为空，且这台机器上还没有已保存的令牌。"}
 	}
 	token = effective
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -640,7 +653,7 @@ func (c *Core) PairWithCode(hub, code, name string) PairResult {
 			token := strings.TrimSpace(v.Token)
 			c.clearPairCode()
 			res.OK = true
-			res.Message = "配对成功，已换发本机专属令牌。"
+			res.Message = "配对成功，已换发专属令牌。"
 			res.TokenTip = maskToken(token)
 			if id, ts, _ := c.lastConnectionFromLogs(); id != "" && !ts.IsZero() && !ts.Before(started.Add(-2*time.Second)) {
 				res.NodeID = id
@@ -651,7 +664,7 @@ func (c *Core) PairWithCode(hub, code, name string) PairResult {
 	}
 
 	c.clearPairCode()
-	res.Message = "配对超时：20 秒内没有换发本机专属令牌。请确认配对码未过期、Hub 地址正确，并查看节点日志。"
+	res.Message = "配对超时：20 秒内没有换发专属令牌。请确认配对码未过期、Hub 地址正确，并查看节点日志。"
 	return res
 }
 
@@ -1075,6 +1088,7 @@ func (c *Core) SetAutostart(enabled bool) StartupInfo {
 	info = c.GetStartup()
 	if enabled {
 		if info.AutostartEnabled && info.AutostartMatches {
+			info.OK = true
 			msg := "已写入开机自启（" + info.MechanismLabel + "）。"
 			if info.Mechanism == "windows-run" {
 				msg = "已写入开机自启（HKCU Run\\TalonNode）。"
@@ -1086,8 +1100,12 @@ func (c *Core) SetAutostart(enabled bool) StartupInfo {
 		}
 	} else {
 		if !info.AutostartEnabled {
+			info.OK = true
 			info.Message = "已删除开机自启项。"
 		}
+	}
+	if !info.OK && info.Message == "" {
+		info.Message = "开机自启设置未生效，请检查系统登录项权限。"
 	}
 	return info
 }
@@ -1229,7 +1247,11 @@ func (c *Core) GetLogs() LogInfo {
 	info := LogInfo{Dir: dir, Lines: []string{}}
 	path, err := c.latestLogPath()
 	if err != nil || path == "" {
-		info.Message = "还没有日志文件（" + dir + "）。启动节点后这里会自动出现。"
+		if strings.EqualFold(strings.TrimSpace(c.Role), "hub") {
+			info.Message = "还没有日志文件（" + dir + "）。启动 Hub 并产生请求后，日志会自动出现在这里；也可以点右上角「打开所在文件夹」查看文件。"
+		} else {
+			info.Message = "还没有日志文件（" + dir + "）。启动节点并产生一次调用后，日志会出现在这里；也可以点「打开日志目录」查看文件。"
+		}
 		return info
 	}
 	st, err := os.Stat(path)

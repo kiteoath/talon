@@ -121,7 +121,7 @@ func (c *Core) GetBrowserSettings() BrowserSettings {
 			out.Message = "已选择 playwright 运行时，但还没安装：先运行 talon browser ensure playwright。"
 		}
 	case runtimeName != "":
-		out.Message = "browser_runtime 非法：" + runtimeName + "（可选 chromium / playwright，留空为自动探测）。"
+		out.Message = "浏览器运行时设置无效：" + runtimeName + "（可选 Chromium / Playwright，留空为自动探测）。"
 	case out.AutoPath != "":
 		out.Message = "自动探测，将使用：" + out.AutoPath
 	default:
@@ -169,18 +169,18 @@ func (c *Core) SaveBrowserSettings(executable, runtimeName, profileDir string, p
 		abs, err := filepath.Abs(profileDir)
 		if err != nil {
 			out := c.GetBrowserSettings()
-			out.Message = "未保存：CDP profile 目录无效（" + err.Error() + "）。"
+			out.Message = "未保存：浏览器配置目录无效（" + err.Error() + "）。"
 			return out
 		}
 		profileDir = abs
 		if err := os.MkdirAll(profileDir, 0o700); err != nil {
 			out := c.GetBrowserSettings()
-			out.Message = "未保存：CDP profile 目录无法创建（" + err.Error() + "）。"
+			out.Message = "未保存：浏览器配置目录无法创建（" + err.Error() + "）。"
 			return out
 		}
 		if err := probeWritableProfileDir(profileDir); err != nil {
 			out := c.GetBrowserSettings()
-			out.Message = "未保存：CDP profile 目录不可写（" + err.Error() + "）。"
+			out.Message = "未保存：浏览器配置目录不可写（" + err.Error() + "）。"
 			return out
 		}
 	}
@@ -196,7 +196,7 @@ func (c *Core) SaveBrowserSettings(executable, runtimeName, profileDir string, p
 		return out
 	}
 	out := c.GetBrowserSettings()
-	out.Message = "已保存浏览器设置。重启 `talon node` 后生效。"
+	out.Message = "已保存浏览器设置。重启节点后生效。"
 	return out
 }
 

@@ -3,10 +3,10 @@
 		<view class="page-head">
 			<view class="page-head-text">
 				<text class="page-title">插件</text>
-				<text class="page-sub">扩展能力：浏览器运行时、CUA 插件、更新（附加页）</text>
+				<text class="page-sub">扩展能力：浏览器运行时、CUA 驱动与更新</text>
 			</view>
 			<view :class="['badge', pageBadgeTone]">
-				<text class="badge-text">{{ loading ? '读取中…' : (installed ? '已安装' : '未安装') }}</text>
+				<text class="badge-text">{{ loading ? '读取中…' : (installed ? 'cua-driver 已安装' : 'cua-driver 未安装') }}</text>
 			</view>
 		</view>
 
@@ -24,8 +24,8 @@
 		<view class="card">
 			<view class="card-head-row">
 				<view class="card-head-text">
-					<text class="card-title">cua-driver</text>
-					<text class="card-sub">可选的 GUI 元素寻址后端</text>
+					<text class="card-title">cua-driver（界面自动化驱动）</text>
+					<text class="card-sub">可选的界面自动化驱动</text>
 				</view>
 				<view :class="['badge', pageBadgeTone]">
 					<text class="badge-text">{{ installed ? '已安装' : '未安装' }}</text>
@@ -40,7 +40,7 @@
 				<text class="value">{{ val(status.version) }}</text>
 			</view>
 			<view class="kv kv-last">
-				<text class="label">daemon</text>
+				<text class="label">后台服务（daemon）</text>
 				<view class="value-row">
 					<view :class="['badge', daemonTone]">
 						<text class="badge-text">{{ daemonLabel }}</text>
@@ -54,22 +54,22 @@
 			<text class="card-title">操作</text>
 			<view class="btn-row">
 				<view :class="['btn', 'btn-primary', actionDisabled ? 'btn-disabled' : '']" hover-class="btn-hover" @click="startDaemon">
-					<text class="btn-text btn-text-dark">{{ busy === 'start' ? '启动中…' : '启动 daemon' }}</text>
+					<text class="btn-text btn-text-dark">{{ busy === 'start' ? '启动中…' : '启动后台服务' }}</text>
 				</view>
 				<view :class="['btn', 'btn-gap', actionDisabled ? 'btn-disabled' : '']" hover-class="btn-hover" @click="stopDaemon">
-					<text class="btn-text">{{ busy === 'stop' ? '停止中…' : '停止 daemon' }}</text>
+					<text class="btn-text">{{ busy === 'stop' ? '停止中…' : '停止后台服务' }}</text>
 				</view>
 				<view :class="['btn', 'btn-ghost', 'btn-gap', actionDisabled ? 'btn-disabled' : '']" hover-class="btn-hover" @click="checkUpdate">
 					<text class="btn-text">{{ busy === 'update' ? '检查中…' : '检查 cua-driver 更新' }}</text>
 				</view>
 			</view>
-			<text class="field-hint">启动 / 停止只管理本机 cua-driver daemon；未安装时三个操作都不可用。</text>
+			<text class="field-hint">启动 / 停止只管理本机 cua-driver 后台服务；未安装时三个操作都不可用。</text>
 		</view>
 
 		<view class="card">
 			<view class="switch-row">
 				<view class="switch-text">
-					<text class="row-title">随系统登录启动 cua-driver daemon</text>
+					<text class="row-title">随系统登录启动 cua-driver 后台服务</text>
 					<text class="row-desc">由 cua-driver 自己管理登录自启项，与 Talon 节点的自启相互独立。</text>
 				</view>
 				<switch :checked="!!status.autostart" :disabled="switchDisabled" color="#4ADE80" @change="onAutostart" />
@@ -78,7 +78,7 @@
 				<view :class="['badge', status.autostart ? 'badge-ok' : 'badge-idle']">
 					<text class="badge-text">{{ status.autostart ? '已开启' : '未开启' }}</text>
 				</view>
-				<text class="switch-foot-text">{{ status.autostartNote ? '状态未确认' : 'cua-driver autostart' }}</text>
+				<text class="switch-foot-text">{{ status.autostartNote ? '状态未确认' : '由 cua-driver 管理' }}</text>
 			</view>
 			<view v-if="status.autostartNote" class="result result-warn mt-10">
 				<text class="result-msg">{{ status.autostartNote }}</text>
@@ -86,9 +86,9 @@
 		</view>
 
 		<view v-if="!installed" class="card">
-			<text class="card-title">安装 cua-driver</text>
+			<text class="card-title">安装 cua-driver（手动）</text>
 			<text class="plugin-text">{{ status.message || '未找到可用的 cua-driver。' }}</text>
-			<text class="plugin-sub">把它放到数据目录的 plugins/cua/ 下，或加入 PATH；也可以用 talon cua status 检查探测结果。</text>
+			<text class="plugin-sub">把 cua-driver 放到「数据目录」的 plugins/cua/ 下，或加入系统 PATH，然后点下方「刷新」。</text>
 			<view class="btn-row">
 				<view class="btn btn-ghost" hover-class="btn-hover" @click="load">
 					<text class="btn-text">{{ loading ? '刷新中…' : '刷新' }}</text>
@@ -109,7 +109,7 @@
 							<text class="badge-text">{{ browserBadgeLabel }}</text>
 						</view>
 					</view>
-					<text class="card-sub">节点执行浏览器操作时使用的浏览器运行时</text>
+					<text class="card-sub">节点执行浏览器操作时使用的浏览器运行时。浏览器相关设置保存后，重启节点（talon node）生效。</text>
 				</view>
 				<view class="browser-head-buttons">
 					<view :class="['btn', 'btn-ghost', 'head-refresh', browserBusyAny ? 'btn-disabled' : '']" hover-class="btn-hover" @click="checkBrowserUpdates">
@@ -165,9 +165,9 @@
 
 			<view class="manual-box">
 				<text class="row-title">手动指定</text>
-				<text class="field-hint">手动路径优先于运行时选择；路径不存在或指向目录时后端会拒绝保存。</text>
+				<text class="field-hint">手动路径优先于运行时选择；路径不存在或指向目录时不会保存。</text>
 				<view class="input-row mt-10">
-					<input class="input input-grow" :value="browserPath" :disabled="browserBusyAny" placeholder="例如 C:\Program Files\Google\Chrome\Application\chrome.exe" placeholder-style="color:#6B6B73" @input="onBrowserPathInput" />
+					<input class="input input-grow" :value="browserPath" :disabled="browserBusyAny" placeholder="例如 C:\Program Files\...\chrome.exe 或 /usr/bin/chromium" placeholder-style="color:#6B6B73" @input="onBrowserPathInput" />
 					<view :class="['mini-btn', browserBusyAny ? 'btn-disabled' : '']" hover-class="btn-hover" @click="saveManual">
 						<text class="mini-btn-text">{{ browserBusy === 'manual' ? '保存中…' : '保存' }}</text>
 					</view>
@@ -175,11 +175,11 @@
 						<text class="mini-btn-text">{{ browserBusy === 'clear' ? '清除中…' : '清除' }}</text>
 					</view>
 				</view>
-				<text class="field-hint">保存后若返回的 executable 为空，说明路径被拒；失败原因会原样显示在上方。</text>
+				<text class="field-hint">路径不存在或指向目录时不会保存，失败原因会显示在上方。</text>
 			</view>
 
 			<view class="manual-box">
-				<text class="row-title">CDP profile 目录（可选）</text>
+				<text class="row-title">浏览器配置目录（CDP profile，可选）</text>
 				<text class="field-hint">留空自动选择；某些机器上 Chromium 需要指定到可写位置。</text>
 				<view class="input-row mt-10">
 					<input class="input input-grow" :value="browserProfileDir" :disabled="browserBusyAny" placeholder="例如 C:\Projects\talon\tmp" placeholder-style="color:#6B6B73" @input="onBrowserProfileDirInput" />
@@ -190,12 +190,12 @@
 						<text class="mini-btn-text">{{ browserBusy === 'profile-clear' ? '清除中…' : '清除' }}</text>
 					</view>
 				</view>
-				<text class="field-hint">保存后重启 talon node 生效；路径不可写时 launch 会直接报错，不会回退。</text>
+				<text class="field-hint">路径不可写时浏览器启动会直接报错，不会回退。</text>
 			</view>
 
 			<view class="manual-box">
 				<text class="row-title">下载代理（可选）</text>
-				<text class="field-hint">国内网络下载 Chrome for Testing / Playwright 需要代理；留空则读环境变量 HTTPS_PROXY</text>
+				<text class="field-hint">国内网络下载 Chrome for Testing / Playwright 需要代理；留空则依次读环境变量 HTTPS_PROXY、HTTP_PROXY</text>
 				<view class="input-row mt-10">
 					<input class="input input-grow" :value="browserProxy" :disabled="browserBusyAny" placeholder="http://127.0.0.1:7897" placeholder-style="color:#6B6B73" @input="onBrowserProxyInput" />
 					<view :class="['mini-btn', browserBusyAny ? 'btn-disabled' : '']" hover-class="btn-hover" @click="saveProxy">
@@ -483,7 +483,7 @@
 					this.setNotice(
 						ok ? 'result-ok' : 'result-error',
 						ok ? '已启动' : '操作未完成',
-						(r && r.message) || (ok ? 'cua-driver daemon 已启动。' : '后端没有返回结果。')
+						(r && r.message) || (ok ? 'cua-driver 后台服务已启动。' : '操作失败，未收到结果。请重试一次；仍失败请查看「日志与审计」。')
 					)
 					await this.load()
 				} catch (e) {
@@ -506,7 +506,7 @@
 					this.setNotice(
 						ok ? 'result-ok' : 'result-error',
 						ok ? '已停止' : '操作未完成',
-						(r && r.message) || (ok ? 'cua-driver daemon 已停止。' : '后端没有返回结果。')
+						(r && r.message) || (ok ? 'cua-driver 后台服务已停止。' : '操作失败，未收到结果。请重试一次；仍失败请查看「日志与审计」。')
 					)
 					await this.load()
 				} catch (e) {
@@ -529,7 +529,7 @@
 					this.setNotice(
 						ok ? 'result-ok' : 'result-error',
 						ok ? '检查完成' : '检查失败',
-						(r && r.message) || '后端没有返回结果。'
+						(r && r.message) || '操作失败，未收到结果。请重试一次；仍失败请查看「日志与审计」。'
 					)
 				} catch (e) {
 					this.setNotice('result-error', '检查失败', errorText(e))
@@ -619,6 +619,7 @@
 						error: ''
 					}
 					this.browserUpdateError = ''
+					this.setBrowserNotice('error', '无法检查更新', '尚未安装 Chromium / Playwright，请先下载运行时。')
 					return
 				}
 				this.browserUpdateBusy = true
@@ -676,7 +677,7 @@
 					this.setBrowserNotice(
 						ok ? 'ok' : 'error',
 						ok ? '运行时已保存' : '保存失败',
-						(r && r.message) || (ok ? '运行时设置已保存。' : '后端没有返回 message。')
+						(r && r.message) || (ok ? '运行时设置已保存。' : '操作失败，未收到结果。请重试一次；仍失败请查看「日志与审计」。')
 					)
 				} catch (e) {
 					this.setBrowserNotice('error', '保存失败', errorText(e))
@@ -703,7 +704,7 @@
 					this.setBrowserNotice(
 						ok ? 'ok' : 'error',
 						ok ? '运行时就绪' : '下载失败',
-						message || (ok ? '运行时已安装。' : '后端没有返回 message。')
+						message || (ok ? '运行时已安装。' : '操作失败，未收到结果。请重试一次；仍失败请查看「日志与审计」。')
 					)
 				} catch (e) {
 					this.setBrowserNotice('error', '下载失败', errorText(e))
@@ -717,6 +718,11 @@
 					return
 				}
 				const target = String(this.browserPath || '').trim()
+				if (target === '') {
+					this.clearBrowserNotice()
+					this.setBrowserNotice('error', '无法保存', '请输入路径；要清空请点「清除」。')
+					return
+				}
 				this.browserBusy = 'manual'
 				this.browserError = ''
 				this.clearBrowserNotice()
@@ -732,8 +738,8 @@
 					const message = r && r.message ? String(r.message) : ''
 					this.setBrowserNotice(
 						saved ? 'ok' : 'error',
-						saved ? (target === '' ? '已清除手动路径' : '已保存手动路径') : '保存失败',
-						message || (saved ? '手动路径已保存。' : '后端拒绝了此路径。')
+						saved ? '已保存手动路径' : '保存失败',
+						message || (saved ? '手动路径已保存。' : '操作失败，未收到结果。请重试一次；仍失败请查看「日志与审计」。')
 					)
 				} catch (e) {
 					this.setBrowserNotice('error', '保存失败', errorText(e))
@@ -760,7 +766,7 @@
 					this.setBrowserNotice(
 						ok ? 'ok' : 'error',
 						ok ? '已清除手动路径' : '清除失败',
-						(r && r.message) || (ok ? '已改为自动探测。' : '后端没有返回 message。')
+						(r && r.message) || (ok ? '已改为自动探测。' : '操作失败，未收到结果。请重试一次；仍失败请查看「日志与审计」。')
 					)
 				} catch (e) {
 					this.setBrowserNotice('error', '清除失败', errorText(e))
@@ -775,6 +781,11 @@
 					return
 				}
 				const target = String(this.browserProfileDir || '').trim()
+				if (target === '') {
+					this.clearBrowserNotice()
+					this.setBrowserNotice('error', '无法保存', '请输入浏览器配置目录；要清空请点「清除」。')
+					return
+				}
 				this.browserBusy = 'profile'
 				this.browserError = ''
 				this.clearBrowserNotice()
@@ -790,8 +801,8 @@
 					const message = r && r.message ? String(r.message) : ''
 					this.setBrowserNotice(
 						saved ? 'ok' : 'error',
-						saved ? (target === '' ? '已清除 CDP profile 目录' : '已保存 CDP profile 目录') : '保存失败',
-						message || (saved ? '重启 talon node 后生效。' : '后端拒绝了此目录。')
+						saved ? '已保存浏览器配置目录' : '保存失败',
+						message || (saved ? '重启节点（talon node）后生效。' : '操作失败，未收到结果。请重试一次；仍失败请查看「日志与审计」。')
 					)
 				} catch (e) {
 					this.setBrowserNotice('error', '保存失败', errorText(e))
@@ -817,8 +828,8 @@
 					const ok = this.browserSaveOK(r)
 					this.setBrowserNotice(
 						ok ? 'ok' : 'error',
-						ok ? '已清除 CDP profile 目录' : '清除失败',
-						(r && r.message) || (ok ? '已改为自动选择。重启 talon node 后生效。' : '后端没有返回 message。')
+						ok ? '已清除浏览器配置目录' : '清除失败',
+						(r && r.message) || (ok ? '已改为自动选择。重启节点（talon node）后生效。' : '操作失败，未收到结果。请重试一次；仍失败请查看「日志与审计」。')
 					)
 				} catch (e) {
 					this.setBrowserNotice('error', '清除失败', errorText(e))
@@ -833,6 +844,11 @@
 					return
 				}
 				const target = String(this.browserProxy || '').trim()
+				if (target === '') {
+					this.clearBrowserNotice()
+					this.setBrowserNotice('error', '无法保存', '请输入下载代理地址；要清空请点「清除」。')
+					return
+				}
 				this.browserBusy = 'proxy'
 				this.browserError = ''
 				this.clearBrowserNotice()
@@ -848,8 +864,8 @@
 					const message = r && r.message ? String(r.message) : ''
 					this.setBrowserNotice(
 						saved ? 'ok' : 'error',
-						saved ? (target === '' ? '已清除下载代理' : '已保存下载代理') : '保存失败',
-						message || (saved ? '下载时优先使用该代理；重启 talon node 后生效。' : '后端拒绝了此代理。')
+						saved ? '已保存下载代理' : '保存失败',
+						message || (saved ? '下载时优先使用该代理；重启节点（talon node）后生效。' : '操作失败，未收到结果。请重试一次；仍失败请查看「日志与审计」。')
 					)
 				} catch (e) {
 					this.setBrowserNotice('error', '保存失败', errorText(e))
@@ -876,7 +892,7 @@
 					this.setBrowserNotice(
 						ok ? 'ok' : 'error',
 						ok ? '已清除下载代理' : '清除失败',
-						(r && r.message) || (ok ? '下载时将依次读 HTTPS_PROXY、HTTP_PROXY。重启 talon node 后生效。' : '后端没有返回 message。')
+						(r && r.message) || (ok ? '下载时将依次读 HTTPS_PROXY、HTTP_PROXY。重启节点（talon node）后生效。' : '操作失败，未收到结果。请重试一次；仍失败请查看「日志与审计」。')
 					)
 				} catch (e) {
 					this.setBrowserNotice('error', '清除失败', errorText(e))

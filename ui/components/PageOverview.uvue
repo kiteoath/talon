@@ -3,9 +3,9 @@
 		<view class="page-head">
 			<view class="page-head-text">
 				<text class="page-title">概览</text>
-				<text class="page-sub">本机节点与 Hub 的连接状态（附加页）</text>
+				<text class="page-sub">本机节点与 Hub 的连接状态</text>
 			</view>
-			<view class="btn btn-ghost" hover-class="btn-hover" @click="refresh">
+			<view :class="['btn', 'btn-ghost', loading ? 'btn-disabled' : '']" hover-class="btn-hover" @click="refresh">
 				<text class="btn-text">{{ loading ? '读取中…' : '刷新' }}</text>
 			</view>
 		</view>
@@ -20,7 +20,7 @@
 					<view :class="['hero-dot', dotClass]"></view>
 					<text class="badge-text">{{ badgeLabel }}</text>
 				</view>
-				<text class="hero-version" v-if="ov.version">Talon {{ ov.version }}</text>
+				<text class="hero-version" v-if="ov.version">Talon v{{ ov.version }}</text>
 			</view>
 			<text class="hero-detail">{{ detailText }}</text>
 			<view class="btn-row" v-if="showConfigHint">
@@ -67,8 +67,8 @@
 			<view class="kv">
 				<text class="label">可达</text>
 				<view class="value-row">
-					<view :class="['badge', ov.hubReachable ? 'badge-ok' : 'badge-idle']">
-						<text class="badge-text">{{ ov.hubReachable ? '可达' : '未确认' }}</text>
+					<view :class="['badge', reachableTone]">
+						<text class="badge-text">{{ reachableLabel }}</text>
 					</view>
 				</view>
 			</view>
@@ -161,7 +161,28 @@
 				if (this.loading && !this.ov.state) {
 					return '正在读取连接状态…'
 				}
-				return this.ov.statusDetail || '还没有可显示的状态。'
+				return this.ov.statusDetail || '还没有可显示的状态，点右上角「刷新」重试。'
+			},
+			reachableLabel() {
+				if (this.ov.hubReachable) {
+					return '可达'
+				}
+				if (this.ov.state === 'unconfigured') {
+					return '未配置'
+				}
+				if (this.ov.hubReachableKnown) {
+					return '不可达'
+				}
+				return '未探测'
+			},
+			reachableTone() {
+				if (this.ov.hubReachable) {
+					return 'badge-ok'
+				}
+				if (this.ov.state === 'unconfigured' || !this.ov.hubReachableKnown) {
+					return 'badge-idle'
+				}
+				return 'badge-error'
 			},
 			lastSeenLabel() {
 				return this.ov.lastSeenLabel || '最后在线'

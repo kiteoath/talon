@@ -17,7 +17,7 @@
 			<text class="result-msg">{{ notice.message }}</text>
 		</view>
 
-		<view class="card">
+		<view v-if="loaded" class="card">
 			<view class="stat-row">
 				<view class="stat">
 					<text class="stat-num">{{ num(counts.total) }}</text>
@@ -29,7 +29,7 @@
 				</view>
 				<view class="stat">
 					<text class="stat-num stat-warn">{{ num(counts.pending) }}</text>
-					<text class="stat-label">待批</text>
+					<text class="stat-label">待批准</text>
 				</view>
 				<view class="stat">
 					<text class="stat-num stat-offline">{{ num(counts.offline) }}</text>
@@ -43,7 +43,11 @@
 		<view v-if="!list.running" class="card empty">
 			<text class="empty-text">Hub 未运行</text>
 			<text class="empty-sub">{{ emptyText }}</text>
-			<text class="empty-sub">到「概览」页启动 Hub 后再刷新。</text>
+			<view class="btn-row mt-10">
+				<view class="btn btn-primary" hover-class="btn-hover" @click="goOverview">
+					<text class="btn-text btn-text-dark">去概览启动 Hub</text>
+				</view>
+			</view>
 		</view>
 
 		<view v-else-if="nodes.length === 0 && listProblem" class="card empty">
@@ -87,7 +91,7 @@
 						<text class="col-head">最后在线</text>
 					</view>
 					<view class="c-caps">
-						<text class="col-head">能力数</text>
+						<text class="col-head">能力</text>
 					</view>
 				</view>
 				<view class="c-actions">
@@ -144,14 +148,15 @@
 							<text class="row-hint-text" :title="localNodeHint">{{ localNodeHint }}</text>
 						</view>
 						<view v-else class="row-actions">
+							<text v-if="isNodeBusy(node)" class="row-hint-text">处理中…</text>
 							<view :class="['row-btn', editingTagsId === node.id ? 'row-btn-active' : '', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click.stop="startEditTags(node)">
 								<text class="row-btn-text">标签</text>
 							</view>
 							<view v-if="canApprove(node)" :class="['row-btn', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click.stop="approve(node)">
 								<text class="row-btn-text">{{ node.status === 'rejected' ? '重新批准' : '批准' }}</text>
 							</view>
-							<view v-if="canReject(node)" :class="['row-btn', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click.stop="reject(node)">
-								<text class="row-btn-text">拒绝</text>
+							<view v-if="canReject(node)" :class="['row-btn', pendingReject === node.id ? 'row-btn-danger' : '', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click.stop="reject(node)">
+								<text :class="['row-btn-text', pendingReject === node.id ? 'row-btn-danger-text' : '']">{{ pendingReject === node.id ? '确认拒绝' : '拒绝' }}</text>
 							</view>
 							<view v-if="canRemove(node)" :class="['row-btn', pendingRemove === node.id ? 'row-btn-danger' : '', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click.stop="askRemove(node)">
 								<text :class="['row-btn-text', pendingRemove === node.id ? 'row-btn-danger-text' : '']">{{ pendingRemove === node.id ? '确认移除' : '移除' }}</text>
@@ -159,6 +164,7 @@
 						</view>
 					</view>
 				</view>
+				<text v-if="rowErrorId === node.id && rowError" class="field-error row-error">{{ rowError }}</text>
 
 				<view v-if="expandedId === node.id" class="node-detail">
 					<view class="detail-row">
@@ -209,7 +215,7 @@
 
 				<view v-if="editingTagsId === node.id" class="tag-edit" @click.stop>
 					<view class="tag-edit-main">
-						<input class="input tag-input" :value="tagDraft" placeholder="prod，builder（中英文逗号均可）" placeholder-style="color:#6B6B73" @input="onTagInput" />
+						<input class="input tag-input" :value="tagDraft" maxlength="300" placeholder="prod，builder（中英文逗号均可）" placeholder-style="color:#6B6B73" @input="onTagInput" @confirm="saveTags(node)" />
 						<view class="tag-edit-actions">
 							<view :class="['row-btn', 'row-btn-primary', tagsSaving ? 'btn-disabled' : '']" hover-class="btn-hover" @click="saveTags(node)">
 								<text class="row-btn-text row-btn-primary-text">{{ tagsSaving ? '保存中…' : '保存' }}</text>
@@ -219,7 +225,8 @@
 							</view>
 						</view>
 					</view>
-					<text class="tag-edit-hint">按逗号拆分成标签；留空并保存表示清空。</text>
+					<text class="tag-edit-hint">按逗号拆分成标签；最多 8 个、每个最多 24 字；留空并保存表示清空。</text>
+					<text v-if="tagError" class="field-error row-error">{{ tagError }}</text>
 				</view>
 			</view>
 
@@ -232,6 +239,7 @@
 <script>
 	import { callHost, errorText, textOr } from '../lib/host'
 	import { LOCAL_NODE_HINT, nodeActions, nodeListProblem, relativeTime, removeConfirmText, splitCounts } from '../lib/hubModel'
+	import { MAX_TAG_LENGTH, MAX_TAGS } from '../lib/connectionModel'
 	import LoadingCard from './LoadingCard.uvue'
 	import ErrorCard from './ErrorCard.uvue'
 
@@ -248,12 +256,17 @@
 					nodes: []
 				},
 				loading: true,
+				loaded: false,
 				busy: '',
 				pendingRemove: '',
+				pendingReject: '',
 				expandedId: '',
 				editingTagsId: '',
 				tagDraft: '',
+				tagError: '',
 				tagsSaving: false,
+				rowErrorId: '',
+				rowError: '',
 				error: '',
 				notice: {
 					tone: '',
@@ -279,7 +292,7 @@
 				if (!this.list || !this.list.running) {
 					return 'Hub 没有响应。'
 				}
-				return '启动 `talon node` 后会自动登记。'
+				return '启动 talon node 后会自动登记。'
 			},
 			listProblem() {
 				return nodeListProblem(this.list)
@@ -312,6 +325,18 @@
 			},
 			goConfig() {
 				this.$emit('navigate', 'hub-config')
+			},
+			goOverview() {
+				this.$emit('navigate', 'hub-overview')
+			},
+			isNodeBusy(node) {
+				if (!node || !node.id) {
+					return false
+				}
+				if (this.busy && this.busy.indexOf(':' + node.id) >= 0) {
+					return true
+				}
+				return !!(this.tagsSaving && this.editingTagsId === node.id)
 			},
 			num(value) {
 				if (value === null || value === undefined || value === '') {
@@ -356,7 +381,7 @@
 				return this.val(node.lastSeenLabel) + ' · ' + this.relative(node)
 			},
 			ipText(node) {
-				return node && node.builtin ? '127.0.0.1（本机）' : '管理 API 不暴露'
+				return node && node.builtin ? '127.0.0.1（本机）' : '不显示（管理接口不返回远端 IP）'
 			},
 			toggleExpand(node) {
 				if (!node || !node.id) {
@@ -372,9 +397,13 @@
 			},
 			refresh() {
 				this.pendingRemove = ''
+				this.pendingReject = ''
 				this.expandedId = ''
 				this.editingTagsId = ''
 				this.tagDraft = ''
+				this.tagError = ''
+				this.rowErrorId = ''
+				this.rowError = ''
 				this.setNotice('', '')
 				this.load()
 			},
@@ -388,8 +417,10 @@
 						data.nodes = []
 					}
 					this.list = data
+					this.loaded = true
 				} catch (e) {
 					this.error = errorText(e)
+					this.loaded = false
 					this.list = {
 						running: false,
 						nodes: []
@@ -399,10 +430,23 @@
 				}
 			},
 			async approve(node) {
+				this.pendingRemove = ''
+				this.pendingReject = ''
 				await this.runAction('approve', node)
 			},
 			async reject(node) {
-				await this.runAction('reject', node)
+				if (this.busy) {
+					return
+				}
+				if (this.pendingReject === node.id) {
+					await this.runAction('reject', node)
+					return
+				}
+				this.pendingReject = node.id
+				this.pendingRemove = ''
+				this.rowErrorId = ''
+				this.rowError = ''
+				this.setNotice('warn', '拒绝后该节点会被断开，可重新批准。再次点击「确认拒绝」才会执行。')
 			},
 			askRemove(node) {
 				if (this.busy) {
@@ -412,6 +456,7 @@
 					this.runAction('remove', node)
 					return
 				}
+				this.pendingReject = ''
 				this.pendingRemove = node.id
 				this.setNotice('warn', removeConfirmText(node.name))
 			},
@@ -420,12 +465,17 @@
 					return
 				}
 				this.pendingRemove = ''
+				this.pendingReject = ''
+				this.rowErrorId = ''
+				this.rowError = ''
+				this.tagError = ''
 				this.setNotice('', '')
 				this.editingTagsId = node.id
 				this.tagDraft = Array.isArray(node.tags) ? node.tags.join('，') : ''
 			},
 			onTagInput(e) {
 				this.tagDraft = e && e.detail ? e.detail.value : ''
+				this.tagError = ''
 			},
 			cancelTags() {
 				if (this.tagsSaving) {
@@ -433,6 +483,7 @@
 				}
 				this.editingTagsId = ''
 				this.tagDraft = ''
+				this.tagError = ''
 			},
 			parseTags(raw) {
 				const parts = String(raw || '').split(/[,，]/)
@@ -450,10 +501,23 @@
 				if (this.tagsSaving || this.busy) {
 					return
 				}
+				const tags = this.parseTags(this.tagDraft)
+				if (tags.length > MAX_TAGS) {
+					this.tagError = '最多 ' + MAX_TAGS + ' 个标签（当前 ' + tags.length + ' 个）'
+					return
+				}
+				for (let i = 0; i < tags.length; i++) {
+					if (Array.from(tags[i]).length > MAX_TAG_LENGTH) {
+						this.tagError = '标签「' + tags[i] + '」超过 ' + MAX_TAG_LENGTH + ' 个字'
+						return
+					}
+				}
 				this.tagsSaving = true
+				this.tagError = ''
+				this.rowErrorId = ''
+				this.rowError = ''
 				this.setNotice('', '')
 				try {
-					const tags = this.parseTags(this.tagDraft)
 					const r = await callHost('PatchNodeTags', node.id, tags)
 					if (r && r.ok) {
 						this.editingTagsId = ''
@@ -461,11 +525,11 @@
 						this.setNotice('ok', r.message || '标签已保存。')
 						await this.load()
 					} else {
-						// 保留输入框，原样显示后端 message，便于改完重试。
-						this.setNotice('error', (r && r.message) || '后端没有返回保存结果。')
+						// 保留输入框，把失败原因显示在编辑框下方，便于改完重试。
+						this.tagError = (r && r.message) || '操作失败，未收到结果。请重试一次；仍失败请查看「日志与审计」。'
 					}
 				} catch (e) {
-					this.setNotice('error', errorText(e))
+					this.tagError = errorText(e)
 				} finally {
 					this.tagsSaving = false
 				}
@@ -475,6 +539,8 @@
 					return
 				}
 				this.busy = kind + ':' + node.id
+				this.rowErrorId = ''
+				this.rowError = ''
 				this.setNotice('', '')
 				try {
 					let r = null
@@ -487,13 +553,17 @@
 					}
 					if (r && r.ok) {
 						this.pendingRemove = ''
+						this.pendingReject = ''
 						this.setNotice('ok', r.message || '节点操作已完成。')
 					} else {
-						this.setNotice('error', (r && r.message) || '后端没有返回操作结果。')
+						this.pendingReject = ''
+						this.rowErrorId = node.id
+						this.rowError = (r && r.message) || '操作失败，未收到结果。请重试一次；仍失败请查看「日志与审计」。'
 					}
 					await this.load()
 				} catch (e) {
-					this.setNotice('error', errorText(e))
+					this.rowErrorId = node.id
+					this.rowError = errorText(e)
 				} finally {
 					this.busy = ''
 				}
@@ -777,6 +847,19 @@
 		color: #6B6B73;
 		line-height: 15px;
 		margin-top: 6px;
+	}
+
+	.field-error {
+		font-size: 11px;
+		color: #FCA5A5;
+		line-height: 16px;
+		margin-top: 4px;
+	}
+
+	.row-error {
+		padding-left: 10px;
+		padding-right: 10px;
+		margin-bottom: 6px;
 	}
 
 	.row-hint {

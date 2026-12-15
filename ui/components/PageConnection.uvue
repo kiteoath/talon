@@ -21,8 +21,8 @@
 		</view>
 
 		<view v-if="dedicated" class="result result-warn">
-			<text class="result-title">本机专属令牌已隐藏</text>
-			<text class="result-msg">GetConnection 只返回掩码。保存与测试会沿用这枚令牌，直接改 Hub 或名字即可；要更换令牌就重新配对，或手动输入完整令牌。</text>
+			<text class="result-title">专属令牌已隐藏</text>
+			<text class="result-msg">为安全起见，专属令牌只显示掩码。保存与测试会沿用当前令牌；要更换令牌，请在 Hub 的「节点」页生成配对码重新配对，或手动输入完整令牌。</text>
 		</view>
 
 		<view class="card">
@@ -31,14 +31,15 @@
 
 			<view class="field">
 				<text class="field-label">Hub 地址</text>
-				<input class="input" :value="hub" placeholder="ws://127.0.0.1:18790/ws" placeholder-style="color:#6B6B73" @input="onHubInput" />
+				<input class="input" :value="hub" placeholder="ws://127.0.0.1:18790/ws" placeholder-style="color:#6B6B73" @input="onHubInput" @confirm="triggerSave" />
+				<text v-if="fieldError.hub" class="field-error">{{ fieldError.hub }}</text>
 				<text class="field-hint">必须以 ws:// 或 wss:// 开头。</text>
 			</view>
 
 			<view class="field">
 				<text class="field-label">节点名</text>
 				<view class="input-row">
-					<input class="input input-grow" :value="name" :placeholder="namePlaceholder" placeholder-style="color:#6B6B73" @input="onNameInput" />
+					<input class="input input-grow" :value="name" :placeholder="namePlaceholder" placeholder-style="color:#6B6B73" @input="onNameInput" @confirm="triggerSave" />
 					<view class="mini-btn restore-btn" hover-class="btn-hover" @click="restoreName">
 						<text class="mini-btn-text">↺ 恢复系统名称</text>
 					</view>
@@ -62,7 +63,8 @@
 			<view v-if="mode === 'pair'">
 				<view class="field">
 					<text class="field-label">配对码</text>
-					<input class="input mono" :value="pairCode" maxlength="9" placeholder="XXXX-XXXX" placeholder-style="color:#6B6B73" @input="onPairInput" />
+					<input class="input mono" :value="pairCode" maxlength="9" placeholder="XXXX-XXXX" placeholder-style="color:#6B6B73" @input="onPairInput" @confirm="goPair" />
+					<text v-if="fieldError.pairCode" class="field-error">{{ fieldError.pairCode }}</text>
 					<text class="field-hint">在 Hub 生成一次性配对码（10 分钟内有效，只能用一次）；8 位十六进制，中间自动补连字符；最多等待 20 秒。</text>
 				</view>
 
@@ -77,11 +79,12 @@
 				<view class="field">
 					<text class="field-label">共享令牌</text>
 					<view class="input-row">
-						<input class="input input-grow" :value="token" :password="!showToken" :placeholder="tokenPlaceholder" placeholder-style="color:#6B6B73" @input="onTokenInput" />
+						<input class="input input-grow" :value="token" :password="!showToken" :placeholder="tokenPlaceholder" placeholder-style="color:#6B6B73" @input="onTokenInput" @confirm="triggerSave" />
 						<view class="mini-btn" hover-class="btn-hover" @click="toggleToken">
 							<text class="mini-btn-text">{{ showToken ? '隐藏' : '显示' }}</text>
 						</view>
 					</view>
+					<text v-if="fieldError.token" class="field-error">{{ fieldError.token }}</text>
 					<text class="field-hint">{{ tokenHint }}</text>
 				</view>
 
@@ -129,6 +132,18 @@
 					<text class="tag-recent-text">{{ tag }}</text>
 				</view>
 			</view>
+			<text v-if="tagNotice" class="field-hint tag-notice">{{ tagNotice }}</text>
+			<view v-if="tagRemoveConfirm >= 0" class="result result-warn mt-10">
+				<text class="result-msg">移除标签「{{ tagRemoveLabel }}」？</text>
+				<view class="btn-row">
+					<view class="btn" hover-class="btn-hover" @click="cancelRemoveTag">
+						<text class="btn-text">取消</text>
+					</view>
+					<view :class="['btn', 'btn-danger', 'btn-gap', tagsBusy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="confirmRemoveTag">
+						<text class="btn-text btn-text-danger">确认移除</text>
+					</view>
+				</view>
+			</view>
 			<text v-if="tagError" class="field-error">{{ tagError }}</text>
 			<text class="field-hint">最多 {{ maxTags }} 个，每个最多 {{ maxTagLength }} 字；改动即时写入 config.toml，节点下次连接或重连时上报 Hub。</text>
 		</view>
@@ -144,7 +159,7 @@
 				</view>
 			</view>
 
-			<ErrorCard v-if="optionsError" :message="optionsError" :on-retry="load" title="操作失败" />
+			<ErrorCard v-if="optionsError" :message="optionsError" :on-retry="retryOptions" title="操作失败" />
 			<view v-if="optionsNotice" class="result result-ok options-result">
 				<text class="result-msg">{{ optionsNotice }}</text>
 			</view>
@@ -159,7 +174,7 @@
 				<view v-if="proxyMode === 'custom'" class="custom-row">
 					<input class="input mono" :value="proxyCustomUrl" placeholder="http://127.0.0.1:7897" placeholder-style="color:#6B6B73" @input="onProxyUrlInput" @blur="scheduleSaveProxy" @confirm="saveProxyUrl" />
 				</view>
-				<text class="field-hint">直连 = 不使用代理；系统代理 = 读取环境变量 HTTPS_PROXY / HTTP_PROXY（不复用 browser_proxy）；自定义支持 http:// 和 socks5://。</text>
+				<text class="field-hint">直连 = 不使用代理；系统代理 = 读取环境变量 HTTPS_PROXY / HTTP_PROXY（不复用浏览器的代理配置）；自定义支持 http:// 和 socks5://。</text>
 			</view>
 
 			<view class="field">
@@ -170,7 +185,7 @@
 					</view>
 				</view>
 				<view v-if="tlsMode === 'pin'" class="custom-row">
-					<input class="input mono" :value="tlsPin" placeholder="sha256:AB:CD:..." placeholder-style="color:#6B6B73" @input="onTlsPinInput" @blur="scheduleSaveTlsPin" @confirm="saveTlsPin" />
+					<input class="input mono" :value="tlsPin" placeholder="sha256:AB:CD:…" placeholder-style="color:#6B6B73" @input="onTlsPinInput" @blur="scheduleSaveTlsPin" @confirm="saveTlsPin" />
 					<text class="field-hint">计算叶子证书 SHA-256 指纹，大小写与冒号不敏感。</text>
 				</view>
 				<text v-else class="field-hint">{{ tlsHint }}</text>
@@ -299,6 +314,16 @@
 				tagHistory: [],
 				tagsBusy: false,
 				tagError: '',
+				tagNotice: '',
+				tagNoticeTimer: null,
+				tagRemoveConfirm: -1,
+				tagRemoveLabel: '',
+				fieldError: {
+					hub: '',
+					token: '',
+					pairCode: ''
+				},
+				optionsErrorAction: 'save',
 				proxyMode: 'direct',
 				proxyCustomUrl: '',
 				tlsMode: 'strict',
@@ -354,22 +379,22 @@
 			},
 			tokenPlaceholder() {
 				if (this.dedicated) {
-					return '已配对令牌仅显示掩码'
+					return '专属令牌仅显示掩码'
 				}
 				if (this.hasToken) {
 					return '留空沿用已保存令牌'
 				}
-				return 'tln_... 或 tln_p_...'
+				return 'tln_… 或 tln_p_...'
 			},
 			nameHint() {
 				if (this.hostname) {
-					return '留空时后端会使用系统主机名（' + this.hostname + '）；点「↺ 恢复系统名称」会填入它，仍需保存。'
+					return '留空时会使用系统主机名（' + this.hostname + '）；点「↺ 恢复系统名称」会填入它，仍需保存。'
 				}
-				return '留空时后端会使用系统主机名；点「↺ 恢复系统名称」可向系统查询并填入，仍需保存。'
+				return '留空时会使用系统主机名；点「↺ 恢复系统名称」可向系统查询并填入，仍需保存。'
 			},
 			tokenHint() {
 				if (this.dedicated && !this.tokenDirty) {
-					return '只显示掩码；保存会沿用这枚配对令牌，只改 Hub 或名字可直接保存。'
+					return '只显示掩码；保存会沿用这枚专属令牌，只改 Hub 或名字可直接保存。'
 				}
 				if (this.hasToken) {
 					return '已保存过令牌；留空表示沿用原值，填写新值才会覆盖。'
@@ -381,11 +406,17 @@
 			this.tagHistory = parseTagHistory(this.readTagHistory())
 			this.load()
 		},
+		unmounted() {
+			if (this.tagNoticeTimer) {
+				clearTimeout(this.tagNoticeTimer)
+				this.tagNoticeTimer = null
+			}
+		},
 		methods: {
-			async load(applyDraft) {
-				const useDraft = applyDraft !== false
+			async load(applyDraft) {				const useDraft = applyDraft !== false
 				this.loading = true
 				this.error = ''
+				this.setResult('', '', '', '')
 				try {
 					const c = await callHost('GetConnection')
 					const data = c || {}
@@ -544,8 +575,40 @@
 				if (this.tagsBusy) {
 					return
 				}
+				const tag = this.tags[index]
+				if (tag === undefined) {
+					return
+				}
+				this.tagError = ''
+				this.tagRemoveConfirm = index
+				this.tagRemoveLabel = String(tag)
+			},
+			cancelRemoveTag() {
+				this.tagRemoveConfirm = -1
+				this.tagRemoveLabel = ''
+			},
+			async confirmRemoveTag() {
+				const index = this.tagRemoveConfirm
+				this.tagRemoveConfirm = -1
+				this.tagRemoveLabel = ''
+				if (index < 0 || this.tagsBusy) {
+					return
+				}
 				const next = removeTagAt(this.tags, index)
 				await this.saveNodeTags(next, [])
+			},
+			showTagNotice(message) {
+				this.tagNotice = message || ''
+				if (this.tagNoticeTimer) {
+					clearTimeout(this.tagNoticeTimer)
+					this.tagNoticeTimer = null
+				}
+				if (this.tagNotice) {
+					this.tagNoticeTimer = setTimeout(() => {
+						this.tagNotice = ''
+						this.tagNoticeTimer = null
+					}, 3000)
+				}
 			},
 			async saveNodeTags(next, used) {
 				if (this.tagsBusy) {
@@ -561,6 +624,7 @@
 							this.tagHistory = rememberTags(this.tagHistory, used)
 							this.persistTagHistory()
 						}
+						this.showTagNotice('标签已保存，节点下次连接或重连时上报 Hub')
 						return true
 					}
 					this.tagError = (r && r.message) || '标签保存失败。'
@@ -581,6 +645,13 @@
 			clearOptionsMessages() {
 				this.optionsError = ''
 				this.optionsNotice = ''
+			},
+			retryOptions() {
+				if (this.optionsErrorAction === 'reconnect') {
+					this.reconnectNow()
+					return
+				}
+				this.saveOptions()
 			},
 			applyOptionsResult(r) {
 				const proxy = String((r && r.hubProxy) || '')
@@ -609,11 +680,13 @@
 				this.clearOptionsMessages()
 				const proxy = this.proxyValueNow()
 				if (this.proxyMode === 'custom' && proxy === '') {
+					this.optionsErrorAction = 'save'
 					this.optionsError = '自定义代理需要填写地址，例如 http://127.0.0.1:7897。'
 					return
 				}
 				if (this.tlsMode === 'pin' && this.tlsPin.trim() === '') {
-					this.optionsError = '固定指纹模式需要填写证书指纹（sha256:AB:CD:...）。'
+					this.optionsErrorAction = 'save'
+					this.optionsError = '固定指纹模式需要填写证书指纹（sha256:AB:CD:…）。'
 					return
 				}
 				const pinArg = this.tlsMode === 'pin' ? this.tlsPin.trim() : ''
@@ -645,9 +718,11 @@
 							)
 						}
 					} else {
-						this.optionsError = (r && r.message) || '连接选项保存失败。'
+						this.optionsErrorAction = 'save'
+						this.optionsError = (r && r.message) || '操作失败，未收到原因。请重试一次；仍失败请查看「日志与审计」。'
 					}
 				} catch (e) {
+					this.optionsErrorAction = 'save'
 					this.optionsError = errorText(e)
 				} finally {
 					this.optionsBusy = ''
@@ -695,7 +770,8 @@
 				this.tlsMode = mode
 				this.clearOptionsMessages()
 				if (mode === 'pin' && this.tlsPin.trim() === '') {
-					this.optionsError = '固定指纹模式需要填写证书指纹（sha256:AB:CD:...）。'
+					this.optionsErrorAction = 'save'
+					this.optionsError = '固定指纹模式需要填写证书指纹（sha256:AB:CD:…）。'
 					return
 				}
 				this.saveOptions()
@@ -748,9 +824,11 @@
 						this.optionsNotice = (r.message || '已发出重启命令。') + ' 重启完成后生效，可在「概览」查看连接状态。'
 						this.loadConnected()
 					} else {
+						this.optionsErrorAction = 'reconnect'
 						this.optionsError = (r && r.message) || '重连失败。'
 					}
 				} catch (e) {
+					this.optionsErrorAction = 'reconnect'
 					this.optionsError = errorText(e)
 				} finally {
 					this.optionsBusy = ''
@@ -782,6 +860,7 @@
 				}
 				if (this.mode === 'pair') {
 					if (!this.pairCode.trim()) {
+						this.fieldError.pairCode = '请填写配对码，或切到「共享令牌」保存'
 						this.setResult('error', '缺少配对码', '请填写配对码，或切到「共享令牌」保存', '')
 						return
 					}
@@ -792,20 +871,27 @@
 			},
 			onHubInput(e) {
 				this.hub = e && e.detail ? e.detail.value : ''
+				this.fieldError.hub = ''
+				this.setResult('', '', '', '')
 				this.syncDraft()
 			},
 			onTokenInput(e) {
 				this.token = e && e.detail ? e.detail.value : ''
 				this.tokenDirty = true
+				this.fieldError.token = ''
+				this.setResult('', '', '', '')
 				this.syncDraft()
 			},
 			onNameInput(e) {
 				this.name = e && e.detail ? e.detail.value : ''
+				this.setResult('', '', '', '')
 				this.syncDraft()
 			},
 			onPairInput(e) {
 				const raw = e && e.detail ? e.detail.value : ''
 				this.pairCode = formatPairCode(raw)
+				this.fieldError.pairCode = ''
+				this.setResult('', '', '', '')
 				this.syncDraft()
 			},
 			toggleToken() {
@@ -819,6 +905,8 @@
 					return
 				}
 				this.mode = next
+				this.fieldError.pairCode = ''
+				this.fieldError.token = ''
 				this.setResult('', '', '', '')
 				// 两种凭据绝不同时提交：切到配对码就清空令牌输入，切到共享
 				// 令牌就清空配对码输入。
@@ -869,14 +957,18 @@
 			},
 			validateHubAndToken() {
 				if (!isValidHub(this.hub)) {
+					this.fieldError.hub = '必须以 ws:// 或 wss:// 开头，并包含主机名。'
 					this.setResult('error', 'Hub 地址无效', '必须以 ws:// 或 wss:// 开头，并包含主机名。', '')
 					return false
 				}
+				this.fieldError.hub = ''
 				// 掩码或留空都表示「沿用已存令牌」，只有这台机器上根本没有令牌时才拦。
 				if ((this.maskedToken() || !this.token.trim()) && !this.hasToken) {
-					this.setResult('error', '令牌为空', '请填写 Hub 令牌。', '')
+					this.fieldError.token = '共享令牌不能为空，请填写 Hub 生成的共享令牌。'
+					this.setResult('error', '令牌为空', '共享令牌不能为空，请填写 Hub 生成的共享令牌。', '')
 					return false
 				}
+				this.fieldError.token = ''
 				return true
 			},
 			async goSave() {
@@ -897,9 +989,10 @@
 					if (r && r.ok) {
 						this.setResult('ok', '已保存', r.message || '配置已写入。', r.configPath || '')
 						this.markSaved()
+						this.loadConnected()
 						this.$emit('saved')
 					} else {
-						this.setResult('error', '保存失败', (r && r.message) || '后端没有返回原因。', r && r.configPath ? r.configPath : '')
+						this.setResult('error', '保存失败', (r && r.message) || '操作失败，未收到原因。请重试一次；仍失败请查看「日志与审计」。', r && r.configPath ? r.configPath : '')
 					}
 				} catch (e) {
 					this.setResult('error', '保存失败', errorText(e), '')
@@ -923,7 +1016,7 @@
 					if (r && r.ok) {
 						this.setResult('ok', '连接成功', r.message || '握手成功。', latency)
 					} else {
-						this.setResult('error', '连接失败', (r && r.message) || '后端没有返回原因。', latency)
+						this.setResult('error', '连接失败', (r && r.message) || '操作失败，未收到原因。请重试一次；仍失败请查看「日志与审计」。', latency)
 					}
 				} catch (e) {
 					this.setResult('error', '连接失败', errorText(e), '')
@@ -936,14 +1029,18 @@
 					return
 				}
 				if (!isValidHub(this.hub)) {
+					this.fieldError.hub = '必须以 ws:// 或 wss:// 开头，并包含主机名。'
 					this.setResult('error', 'Hub 地址无效', '必须以 ws:// 或 wss:// 开头，并包含主机名。', '')
 					return
 				}
+				this.fieldError.hub = ''
 				const code = formatPairCode(this.pairCode)
 				if (!isValidPairCode(code)) {
+					this.fieldError.pairCode = '配对码应为 XXXX-XXXX（8 位十六进制）。'
 					this.setResult('error', '配对码格式不对', '配对码应为 XXXX-XXXX（8 位十六进制）。', '')
 					return
 				}
+				this.fieldError.pairCode = ''
 				this.busy = 'pair'
 				this.setResult('warn', '正在配对…', '节点会重启并等待 Hub 换发令牌，最多 20 秒，请勿关闭窗口。', '')
 				try {
@@ -954,15 +1051,16 @@
 							detail.push('节点 ID：' + r.nodeId)
 						}
 						if (r.tokenTip) {
-							detail.push('新令牌：' + r.tokenTip)
+							detail.push('令牌前缀：' + r.tokenTip)
 						}
-						this.setResult('ok', '配对成功', '已换发本机专属令牌。' + (r.message ? ' ' + r.message : ''), detail.join('  '))
+						const message = (r && r.message) || '配对成功，已换发专属令牌。'
 						this.pairCode = ''
 						this.markSaved()
 						this.$emit('saved')
 						await this.load(false)
+						this.setResult('ok', '配对成功', message, detail.join('  '))
 					} else {
-						this.setResult('error', '配对失败', (r && r.message) || '后端没有返回原因。', '')
+						this.setResult('error', '配对失败', (r && r.message) || '操作失败，未收到原因。请重试一次；仍失败请查看「日志与审计」。', '')
 					}
 				} catch (e) {
 					this.setResult('error', '配对失败', errorText(e), '')

@@ -152,7 +152,7 @@ func (h *Hub) GetHubOverview() HubOverview {
 
 	health, err := healthAt(h.client(4*time.Second), base)
 	if err != nil {
-		out.Detail = "无法连接 " + base + "：" + err.Error() + "。请确认 hub 已启动，再点「启动 Hub」。"
+		out.Detail = "无法连接 " + base + "：" + friendlyNetworkError(err).Error() + "。请确认 Hub 已启动，再点「启动 Hub」。"
 		return out
 	}
 	out.Running = true
@@ -161,12 +161,12 @@ func (h *Hub) GetHubOverview() HubOverview {
 	out.Protocol = health.Protocol
 
 	if token == "" {
-		out.Detail = "Hub 正在运行，但 config.toml 里没有 node_token，无法读取节点统计。"
+		out.Detail = "Hub 正在运行，但尚未配置共享令牌，无法读取节点统计。请到「配置」页检查令牌。"
 		return out
 	}
 	nodes, err := h.listNodesRaw(h.client(8*time.Second), token)
 	if err != nil {
-		out.Detail = "Hub 正在运行，但读取 /nodes 失败：" + friendlyHubError(err)
+		out.Detail = "Hub 正在运行，但读取节点统计失败：" + friendlyHubError(err) + "。请稍后重试，或到「日志与审计」页查看原因。"
 		return out
 	}
 	for _, n := range nodes {
@@ -259,7 +259,7 @@ func (h *Hub) ListNodes() HubNodeList {
 	out.Running = true
 	token := h.HubToken()
 	if token == "" {
-		out.Message = "config.toml 里没有 node_token，无法读取节点列表。"
+		out.Message = "Hub 正在运行，但尚未配置共享令牌，无法读取节点列表。请到「配置」页检查令牌。"
 		return out
 	}
 	records, err := h.listNodesRaw(h.client(8*time.Second), token)
@@ -282,7 +282,7 @@ func (h *Hub) ListNodes() HubNodeList {
 		}
 	}
 	if len(out.Nodes) == 0 {
-		out.Message = "Hub 上还没有节点。启动 `talon node` 后会自动登记。"
+		out.Message = "Hub 上还没有节点。启动 talon node 后会自动登记。"
 	}
 	return out
 }
@@ -388,7 +388,7 @@ func (h *Hub) nodeAction(id, action string) HubActionResult {
 		return HubActionResult{Message: "节点 ID 为空。"}
 	}
 	if h.HubToken() == "" {
-		return HubActionResult{Message: "config.toml 里没有 node_token，无法调用管理 API。", ID: id}
+		return HubActionResult{Message: "尚未配置共享令牌，无法调用管理 API。请到「配置」页检查令牌。", ID: id}
 	}
 	path := "/nodes/" + url.PathEscape(id) + "/" + action
 	data, status, err := h.apiRequest(h.client(15*time.Second), http.MethodPost, path, nil, h.HubToken())
@@ -416,7 +416,7 @@ func (h *Hub) RemoveNode(id string) HubActionResult {
 		return HubActionResult{Message: "内置节点不能移除。", ID: id}
 	}
 	if h.HubToken() == "" {
-		return HubActionResult{Message: "config.toml 里没有 node_token，无法调用管理 API。", ID: id}
+		return HubActionResult{Message: "尚未配置共享令牌，无法调用管理 API。请到「配置」页检查令牌。", ID: id}
 	}
 	path := "/nodes/" + url.PathEscape(id)
 	data, status, err := h.apiRequest(h.client(15*time.Second), http.MethodDelete, path, nil, h.HubToken())
@@ -441,7 +441,7 @@ type TokenResetResult struct {
 func (h *Hub) ResetToken() TokenResetResult {
 	current := h.HubToken()
 	if current == "" {
-		return TokenResetResult{Message: "config.toml 里没有 node_token，无法重置。"}
+		return TokenResetResult{Message: "尚未配置共享令牌，无法重置。"}
 	}
 	data, status, err := h.apiRequest(h.client(15*time.Second), http.MethodPost, "/admin/token/reset", nil, current)
 	if err != nil {
@@ -460,7 +460,7 @@ func (h *Hub) ResetToken() TokenResetResult {
 	return TokenResetResult{
 		OK:      true,
 		Token:   token,
-		Message: "令牌已重置。所有节点需要重新配置令牌；在线节点已被断开。",
+		Message: "共享令牌已重置。使用共享令牌的节点需配置新令牌；已配对节点会用自己的专属令牌自动重连。所有在线连接会被短暂断开。",
 	}
 }
 
@@ -500,7 +500,7 @@ func (h *Hub) GetHubConfig() HubConfig {
 		FailWindow:     DefaultFailWindow,
 		Lockout:        DefaultLockout,
 		TrustedProxies: []string{DefaultTrustedProxies},
-		Source:         "默认值（config.toml 未记录 hub 参数）",
+		Source:         "默认值（config.toml 未记录 Hub 参数）",
 	}
 	values, err := config.Load(h.dataDir())
 	if err != nil {
@@ -546,7 +546,7 @@ func (h *Hub) GetHubConfig() HubConfig {
 // Hub-role window binds this method; Core owns the file semantics.
 func (h *Hub) SaveHubConfig(cfg HubConfig) SaveResult {
 	if h == nil || h.Core == nil {
-		return SaveResult{Message: "hub 未绑定数据目录，无法保存配置。"}
+		return SaveResult{Message: "Hub 未绑定数据目录，无法保存配置。"}
 	}
 	return h.Core.SaveHubConfig(cfg)
 }
@@ -586,7 +586,7 @@ func (h *Hub) StartHub() StartHubResult {
 	configureHubSpawn(cmd)
 	start := time.Now()
 	if err := cmd.Start(); err != nil {
-		out.Message = "无法启动 hub：" + err.Error()
+		out.Message = "无法启动 Hub：" + err.Error()
 		return out
 	}
 	// 收尸：UI 窗口关掉前 hub 若被停掉，不 wait 就会留僵尸。
@@ -605,7 +605,7 @@ func (h *Hub) StartHub() StartHubResult {
 		}
 	}
 	out.ElapsedMS = time.Since(start).Milliseconds()
-	out.Message = "已尝试启动 hub，但 15 秒内 /health 没有响应。请打开日志查看原因。"
+	out.Message = "已尝试启动 Hub，但 15 秒内健康检查没有响应。请打开日志查看原因。"
 	return out
 }
 
@@ -638,7 +638,7 @@ func (h *Hub) talonExe() (string, error) {
 		}
 		return abs, nil
 	}
-	return "", fmt.Errorf("找不到 talon.exe，无法启动 hub；请用 --node-exe 指定 talon.exe 路径。")
+	return "", fmt.Errorf("找不到当前程序文件（talon.exe / talon），无法启动 Hub；请用 --node-exe 指定程序路径。")
 }
 
 // ------------------------------------------------------------------ uptime
@@ -797,6 +797,11 @@ func friendlyHubError(err error) string {
 	var apiErr *hubAPIError
 	if ok := asHubAPIError(err, &apiErr); ok {
 		switch apiErr.status {
+		case http.StatusBadRequest:
+			if apiErr.message != "" {
+				return apiErr.message
+			}
+			return "请求参数不正确。"
 		case http.StatusUnauthorized, http.StatusForbidden:
 			if apiErr.code == "DENIED" {
 				return "内置节点不能移除。"
@@ -885,7 +890,7 @@ func (c *Core) SaveHubConfig(cfg HubConfig) SaveResult {
 	}
 	if cfg.Port != currentPort {
 		res.Message = fmt.Sprintf(
-			"端口是只读的（当前 %d，提交 %d）。改端口要改 `--port` 并重启 hub，界面只做展示。",
+			"端口是只读的（当前 %d，提交 %d）。要改端口请编辑 config.toml 的 port 项（启动参数 --port 会覆盖它）后重启 Hub，界面只做展示。",
 			currentPort, cfg.Port)
 		return res
 	}
@@ -918,7 +923,7 @@ func (c *Core) SaveHubConfig(cfg HubConfig) SaveResult {
 		return res
 	}
 	res.OK = true
-	res.Message = "已保存 hub 配置到 config.toml。fail_threshold / fail_window / lockout 等参数需要重启 hub 后生效。"
+	res.Message = "已保存到 config.toml；防护阈值、失败窗口、封禁时长等防护参数需重启 Hub 生效。"
 	return res
 }
 
@@ -1003,7 +1008,7 @@ func (h *Hub) GetAudit(limit int, host, action string) HubAuditList {
 	token := h.HubToken()
 	if token == "" {
 		out.Running = false
-		out.Message = "config.toml 里没有 node_token，无法读取审计日志。"
+		out.Message = "Hub 未运行或缺少令牌，请到「概览」启动 Hub，或到「配置」检查令牌。"
 		return out
 	}
 
@@ -1018,7 +1023,7 @@ func (h *Hub) GetAudit(limit int, host, action string) HubAuditList {
 	data, status, err := h.apiRequest(h.client(10*time.Second), http.MethodGet, "/audit?"+query.Encode(), nil, token)
 	if err != nil {
 		out.Running = false
-		out.Message = "无法连接 Hub（" + h.baseURL() + "）：" + friendlyHubError(err) + "。请确认 hub 已启动。"
+		out.Message = "无法连接 Hub（" + h.baseURL() + "）。请到「概览」启动 Hub，或到「配置」检查令牌。"
 		return out
 	}
 	if status < 200 || status >= 300 {
@@ -1030,7 +1035,7 @@ func (h *Hub) GetAudit(limit int, host, action string) HubAuditList {
 	var records []hubAuditRecord
 	if err := json.Unmarshal(data, &records); err != nil {
 		out.Running = false
-		out.Message = "审计日志不是合法 JSON：" + err.Error()
+		out.Message = "读取审计日志失败：返回内容格式不正确。请重试一次；仍失败请查看 Hub 日志。"
 		return out
 	}
 	for _, rec := range records {
@@ -1058,7 +1063,7 @@ func (h *Hub) PatchNodeTags(id string, tags []string) HubActionResult {
 	}
 	token := h.HubToken()
 	if token == "" {
-		return HubActionResult{Message: "config.toml 里没有 node_token，无法调用管理 API。", ID: id}
+		return HubActionResult{Message: "尚未配置共享令牌，无法调用管理 API。请到「配置」页检查令牌。", ID: id}
 	}
 	if tags == nil {
 		tags = []string{}
@@ -1076,9 +1081,19 @@ func (h *Hub) PatchNodeTags(id string, tags []string) HubActionResult {
 		apiErr := decodeHubAPIError(status, data)
 		msg := friendlyHubError(apiErr)
 		// friendlyHubError intentionally replaces 403/404 with a short hint.
-		// The tag editor still shows the hub's own code and message so the
-		// operator can tell NODE_OFFLINE from a token problem.
-		if detail := strings.TrimSpace(apiErr.Error()); detail != "" && !strings.Contains(msg, detail) {
+		// The tag editor still shows the hub's own message so the operator can
+		// tell NODE_OFFLINE from a token problem.
+		detail := strings.TrimSpace(apiErr.Error())
+		if e, ok := apiErr.(*hubAPIError); ok {
+			if raw := strings.TrimSpace(e.message); raw != "" {
+				if strings.Contains(msg, raw) {
+					detail = ""
+				} else {
+					detail = raw
+				}
+			}
+		}
+		if detail != "" && !strings.Contains(msg, detail) {
 			if msg == "" {
 				msg = detail
 			} else {

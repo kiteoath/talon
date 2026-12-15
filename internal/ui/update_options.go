@@ -64,7 +64,7 @@ func (c *Core) GetUpdateOptions() UpdateOptionsInfo {
 		info.Message = "读取 config.toml 失败：" + readErr.Error()
 	case raw != "" && !known:
 		info.Message = fmt.Sprintf(
-			"update_channel 的值 %q 不认识，已按 stable 处理。可选：stable / beta", raw)
+			"无法识别配置中的更新渠道「%s」，已按稳定版处理。", raw)
 	}
 	return info
 }
@@ -77,7 +77,7 @@ func (c *Core) SaveUpdateOptions(autoCheck bool, channel string) UpdateOptionsIn
 	if _, ok := config.ParseUpdateChannel(channel); !ok {
 		info := c.GetUpdateOptions()
 		info.OK = false
-		info.Message = fmt.Sprintf("未保存：未知更新渠道 %q，可选：stable / beta", strings.TrimSpace(channel))
+		info.Message = fmt.Sprintf("未保存：无法识别的更新渠道「%s」，可选稳定版或测试版。", strings.TrimSpace(channel))
 		return info
 	}
 	if err := config.SaveUpdateOptions(c.DataDir, autoCheck, channel); err != nil {
@@ -92,7 +92,7 @@ func (c *Core) SaveUpdateOptions(autoCheck bool, channel string) UpdateOptionsIn
 	if autoCheck {
 		checkLabel = "开启"
 	}
-	info.Message = fmt.Sprintf("已保存更新选项：渠道=%s，自动检查=%s；下次启动生效。",
+	info.Message = fmt.Sprintf("已保存更新选项：渠道=%s，自动检查=%s；更新源与渠道下次检查/下载生效，自动检查下次启动生效。",
 		config.UpdateChannelLabel(info.Channel), checkLabel)
 	return info
 }

@@ -6,7 +6,7 @@
 				<text class="card-sub">下载新版本时使用的源。GitHub 附件不限量，AtomGit 国内更快。</text>
 			</view>
 			<view :class="['badge', currentTone]">
-				<text class="badge-text">{{ loading ? '读取中…' : currentLabel }}</text>
+				<text class="badge-text">{{ badgeLabel }}</text>
 			</view>
 		</view>
 
@@ -19,10 +19,13 @@
 		</view>
 
 		<view v-if="(!loading && !error) || options.length > 0" class="update-mirror-list">
+			<view v-if="!loading && !error && options.length === 0" class="empty">
+				<text class="empty-text">没有可用的更新源，请检查 config.toml 或更新 Talon。</text>
+			</view>
 			<view
 				v-for="opt in options"
 				:key="opt.name"
-				:class="['update-mirror-item', opt.current ? 'update-mirror-item-active' : '']"
+				:class="['update-mirror-item', opt.current ? 'update-mirror-item-active' : '', busy !== '' ? 'btn-disabled' : '']"
 				hover-class="update-mirror-hover"
 				@click="selectMirror(opt.name)"
 			>
@@ -40,7 +43,7 @@
 			</view>
 		</view>
 
-		<text class="field-hint">点击即写入 config.toml，无需额外保存。主源失败时会自动尝试另一个源。</text>
+		<text class="field-hint">点击即写入 config.toml，下次检查/下载生效；主源失败时会自动尝试另一个源。</text>
 	</view>
 </template>
 
@@ -58,6 +61,7 @@
 			return {
 				options: [],
 				mirror: 'github',
+				loaded: false,
 				loading: true,
 				busy: '',
 				error: '',
@@ -66,6 +70,12 @@
 			}
 		},
 		computed: {
+			badgeLabel() {
+				if (!this.loaded || this.error) {
+					return '状态未知'
+				}
+				return this.currentLabel
+			},
 			currentLabel() {
 				for (let i = 0; i < this.options.length; i++) {
 					const opt = this.options[i]
@@ -76,7 +86,13 @@
 				return this.mirror === 'atomgit' ? 'AtomGit（国内）' : 'GitHub（默认）'
 			},
 			currentTone() {
-				return this.error ? 'badge-warn' : 'badge-ok'
+				if (this.error) {
+					return 'badge-warn'
+				}
+				if (!this.loaded) {
+					return 'badge-idle'
+				}
+				return 'badge-ok'
 			}
 		},
 		mounted() {
@@ -106,8 +122,10 @@
 				try {
 					const r = await callHost('GetUpdateMirror')
 					this.apply(r)
+					this.loaded = true
 				} catch (e) {
 					this.error = errorText(e)
+					this.loaded = false
 				} finally {
 					this.loading = false
 				}
@@ -125,12 +143,12 @@
 					if (r && r.mirror === name) {
 						// Clicking the already-current item is still useful: it
 						// canonicalizes an invalid/empty value in config.toml.
-						this.notice = '已保存更新源：' + this.currentLabel + '。'
+						this.notice = '已保存更新源：' + this.currentLabel + '。下次检查生效。'
 						this.noticeTone = 'result-ok'
 					} else {
 						this.noticeTone = 'result-error'
 						if (this.notice === '') {
-							this.notice = '保存失败：后端没有确认新的更新源。'
+							this.notice = '操作失败，未收到确认。请重试一次；仍失败请查看「日志与审计」。'
 						}
 					}
 				} catch (e) {

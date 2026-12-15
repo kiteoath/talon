@@ -59,7 +59,7 @@ func resolveEnsureProxy(configProxy string) string {
 func browserEnsureProxyHint(proxy string) string {
 	proxy = strings.TrimSpace(proxy)
 	if proxy == "" {
-		return "网络失败，可在设置页「下载代理」填 http://127.0.0.1:7897 后重试（对应 config.toml 的 browser_proxy）"
+		return "网络失败，可在设置页「下载代理」填 http://127.0.0.1:7897 后重试"
 	}
 	return fmt.Sprintf("网络失败，当前使用代理 %s，请检查代理是否可用", proxyHostPort(proxy))
 }

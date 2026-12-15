@@ -189,7 +189,7 @@ func TestHubResetToken(t *testing.T) {
 	if method != http.MethodPost || auth != "Bearer tln_test" {
 		t.Fatalf("request = %s auth=%q", method, auth)
 	}
-	if !strings.Contains(r.Message, "所有节点需要重新配置令牌") {
+	if !strings.Contains(r.Message, "使用共享令牌的节点需配置新令牌") {
 		t.Fatalf("warning missing: %q", r.Message)
 	}
 }

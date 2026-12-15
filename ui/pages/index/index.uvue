@@ -5,10 +5,21 @@
 				<text class="host-mark-text">!</text>
 			</view>
 			<text class="host-title">请在 Talon 设置窗口中打开</text>
-			<text class="host-sub">当前页面没有检测到 Wails 宿主 window.go。请从 Talon 托盘菜单打开设置窗口。</text>
-			<text v-if="hostChecking" class="host-checking">正在检测宿主…</text>
+			<text class="host-sub">当前窗口无法连接 Talon 后台。请从系统托盘的 Talon 菜单选择「设置」重新打开。</text>
+			<text v-if="hostChecking" class="host-checking">正在检测运行环境…</text>
 			<text v-else class="host-detail">{{ hostError }}</text>
 			<view class="btn btn-primary host-btn" hover-class="btn-hover" @click="retryHost">
+				<text class="btn-text btn-text-dark">重新检测</text>
+			</view>
+		</view>
+
+		<view v-else-if="roleError" class="host-gate">
+			<view class="host-mark">
+				<text class="host-mark-text">!</text>
+			</view>
+			<text class="host-title">无法读取运行角色</text>
+			<text class="host-sub">{{ roleError }}</text>
+			<view class="btn btn-primary host-btn" hover-class="btn-hover" @click="retryRole">
 				<text class="btn-text btn-text-dark">重新检测</text>
 			</view>
 		</view>
@@ -37,6 +48,7 @@
 					<view v-for="item in navItems" :key="item.key" :class="['nav-item', activePage === item.key ? 'nav-active' : '']" hover-class="nav-hover" @click="switchPage(item.key)">
 						<view :class="['nav-dot', activePage === item.key ? 'nav-dot-on' : 'nav-dot-off']"></view>
 						<text class="nav-text">{{ item.label }}</text>
+						<view v-if="item.hasDraft" class="nav-draft-dot"></view>
 					</view>
 				</view>
 				<view class="sidebar-foot">
@@ -48,9 +60,14 @@
 			<view class="main">
 				<view class="topbar">
 					<text class="topbar-title">{{ windowTitle }}</text>
-					<view v-if="role !== 'hub'" class="status" hover-class="status-hover" @click="loadOverview">
+					<view v-if="role === 'node'" class="status" hover-class="status-hover" title="点击刷新连接状态" @click="loadOverview">
 						<view :class="['status-dot', statusClass]"></view>
 						<text :class="['status-text', statusClass]">{{ statusLabel }}</text>
+						<text class="status-refresh">↻</text>
+					</view>
+					<view v-if="role === 'hub'" class="status" hover-class="status-hover" @click="loadHubOverview">
+						<view :class="['status-dot', hubStatusClass]"></view>
+						<text :class="['status-text', hubStatusClass]">{{ hubStatusLabel }}</text>
 					</view>
 				</view>
 
@@ -59,7 +76,7 @@
 						<view v-if="activeDraft" class="draft-bar">
 							<view class="draft-bar-text">
 								<view class="draft-dot"></view>
-								<text class="draft-title">{{ discardConfirm ? '放弃当前页未保存的改动？' : '有未保存的改动' }}</text>
+								<text class="draft-title">{{ discardConfirm ? '放弃当前页未保存的改动？' : '「' + activePageLabel + '」页有未保存的改动' }}</text>
 							</view>
 							<view class="draft-actions">
 								<view v-if="!discardConfirm" class="btn btn-primary draft-btn" hover-class="btn-hover" @click="saveActiveDraft">
@@ -83,10 +100,10 @@
 						<PageLogs v-else-if="activePage === 'logs'" />
 						<PageAbout v-else-if="activePage === 'about'" />
 						<PagePlugins v-else-if="activePage === 'plugins'" />
-						<PageHubOverview v-else-if="activePage === 'hub-overview'" />
+						<PageHubOverview v-else-if="activePage === 'hub-overview'" @navigate="switchPage" />
 						<PageHubNodes v-else-if="activePage === 'hub-nodes'" @navigate="switchPage" />
 						<PageHubConfig v-else-if="activePage === 'hub-config'" :draft="hubConfigDraft" :reload-token="hubConfigReloadToken" :save-token="hubConfigSaveToken" @draft-change="onHubConfigDraft" @draft-clear="onHubConfigDraftClear" />
-						<PageHubLogs v-else-if="activePage === 'hub-logs'" />
+						<PageHubLogs v-else-if="activePage === 'hub-logs'" @navigate="switchPage" />
 						<PageHubUpdate v-else-if="activePage === 'hub-update'" />
 					</view>
 				</scroll-view>
@@ -133,10 +150,13 @@
 				hostAttempts: 0,
 				hostError: '',
 				roleReady: false,
+				roleError: '',
 				activePage: 'overview',
 				overview: null,
 				overviewLoading: false,
 				overviewError: '',
+				hubOverview: null,
+				hubOverviewLoading: false,
 				appVersion: '',
 				role: '',
 				identityError: '',
@@ -157,24 +177,44 @@
 		},
 		computed: {
 			navItems() {
+				let pages = []
 				if (this.role === 'hub') {
-					return [
+					pages = [
 						{ key: 'hub-overview', label: '概览' },
 						{ key: 'hub-nodes', label: '节点' },
 						{ key: 'hub-config', label: '配置' },
-						{ key: 'hub-logs', label: '日志' },
+						{ key: 'hub-logs', label: '日志与审计' },
 						{ key: 'hub-update', label: '更新' }
 					]
+				} else {
+					pages = [
+						{ key: 'overview', label: '概览' },
+						{ key: 'connection', label: '连接' },
+						{ key: 'capabilities', label: '权限与能力' },
+						{ key: 'startup', label: '启动' },
+						{ key: 'logs', label: '日志与审计' },
+						{ key: 'about', label: '关于' },
+						{ key: 'plugins', label: '插件' }
+					]
 				}
-				return [
-					{ key: 'overview', label: '概览' },
-					{ key: 'connection', label: '连接' },
-					{ key: 'capabilities', label: '能力' },
-					{ key: 'startup', label: '启动' },
-					{ key: 'logs', label: '日志与审计' },
-					{ key: 'about', label: '关于' },
-					{ key: 'plugins', label: '插件' }
-				]
+				const out = []
+				for (let i = 0; i < pages.length; i++) {
+					out.push({
+						key: pages[i].key,
+						label: pages[i].label,
+						hasDraft: hasDraft(this.draftCache, pages[i].key)
+					})
+				}
+				return out
+			},
+			activePageLabel() {
+				const items = this.navItems
+				for (let i = 0; i < items.length; i++) {
+					if (items[i].key === this.activePage) {
+						return items[i].label
+					}
+				}
+				return '当前'
 			},
 			windowTitle() {
 				if (this.role === 'hub') {
@@ -195,6 +235,9 @@
 				return '设置'
 			},
 			statusLabel() {
+				if (this.overviewLoading) {
+					return '刷新中…'
+				}
 				return (this.overview && this.overview.stateLabel) || '状态未知'
 			},
 			statusClass() {
@@ -215,12 +258,27 @@
 			},
 			roleLabel() {
 				if (this.role === 'hub') {
-					return 'Hub'
+					return 'Hub 管理'
 				}
 				if (this.role === 'node') {
-					return 'Node'
+					return '节点'
 				}
-				return 'Node'
+				return '未知角色'
+			},
+			hubStatusLabel() {
+				if (this.hubOverviewLoading && !this.hubOverview) {
+					return '刷新中…'
+				}
+				if (!this.hubOverview) {
+					return '状态未知'
+				}
+				return this.hubOverview.running ? 'Hub 运行中' : 'Hub 未运行'
+			},
+			hubStatusClass() {
+				if (!this.hubOverview) {
+					return 'status-idle'
+				}
+				return this.hubOverview.running ? 'status-online' : 'status-offline'
 			},
 			versionLabel() {
 				return this.appVersion ? 'v' + this.appVersion : 'Talon'
@@ -268,7 +326,12 @@
 				}
 				this.hostReady = false
 				this.hostChecking = false
-				this.hostError = '未找到 window.go.main.App；如果这是浏览器直开，请改用 Talon 桌面窗口。'
+				this.hostError = '未检测到 Talon 后台服务。请从系统托盘的 Talon 菜单选择「设置」重新打开。'
+				try {
+					if (typeof console !== 'undefined' && console.warn) {
+						console.warn('Talon host check failed: window.go.main.App not found (opened outside the desktop window?)')
+					}
+				} catch (e) {}
 			},
 			retryHost() {
 				this.hostAttempts = 0
@@ -278,18 +341,35 @@
 			},
 			async init() {
 				await this.loadIdentity()
-				if (this.role !== 'hub') {
+				if (!this.roleReady) {
+					return
+				}
+				if (this.role === 'hub') {
+					this.loadHubOverview()
+				} else {
 					this.loadOverview()
 				}
 			},
 			async loadIdentity() {
 				this.identityError = ''
+				this.roleError = ''
 				try {
-					const role = await callHost('Role')
-					this.role = textOr(role, 'node')
+					const raw = await callHost('Role')
+					const role = textOr(raw, '').trim().toLowerCase()
+					if (role !== 'hub' && role !== 'node') {
+						this.role = ''
+						this.roleError = role === ''
+							? '没有读取到运行角色，请重新检测。'
+							: '未知的运行角色：' + role
+						this.roleReady = false
+						return
+					}
+					this.role = role
 				} catch (e) {
-					this.role = 'node'
-					this.identityError = '角色读取失败：' + errorText(e)
+					this.role = ''
+					this.roleError = '读取运行角色失败：' + errorText(e)
+					this.roleReady = false
+					return
 				}
 				this.activePage = this.role === 'hub' ? 'hub-overview' : 'overview'
 				// 角色已确定，立刻放行导航；版本号稍后再填，不再让首帧等待。
@@ -321,6 +401,26 @@
 					this.overviewLoading = false
 				}
 			},
+			async loadHubOverview() {
+				if (!this.hostReady || this.hubOverviewLoading) {
+					return
+				}
+				this.hubOverviewLoading = true
+				try {
+					const ov = await callHost('GetHubOverview')
+					this.hubOverview = ov || null
+				} catch (e) {
+					this.hubOverview = null
+				} finally {
+					this.hubOverviewLoading = false
+				}
+			},
+			retryRole() {
+				this.roleReady = false
+				this.roleError = ''
+				this.identityError = ''
+				this.loadIdentity()
+			},
 			switchPage(key) {
 				// Deliberately no interception: a page with an unsaved draft is
 				// still reachable, and its banner offers save/discard there.
@@ -328,6 +428,9 @@
 				this.activePage = key
 				if (key === 'overview') {
 					this.loadOverview()
+				}
+				if (key === 'hub-overview') {
+					this.loadHubOverview()
 				}
 			},
 			onDraftChange(pageKey, draft) {
@@ -533,6 +636,14 @@
 		background-color: #26262C;
 	}
 
+	.nav-draft-dot {
+		width: 7px;
+		height: 7px;
+		border-radius: 4px;
+		background-color: #FBBF24;
+		margin-left: 6px;
+	}
+
 	.foot-error {
 		font-size: 10px;
 		color: #F87171;
@@ -543,6 +654,12 @@
 
 	.status-hover {
 		opacity: 0.82;
+	}
+
+	.status-refresh {
+		font-size: 11px;
+		color: #6B6B73;
+		margin-left: 6px;
 	}
 
 	.draft-bar {
