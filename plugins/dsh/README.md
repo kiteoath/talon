@@ -19,6 +19,15 @@ dsh --profile coder --dump-config
 # 配置里应出现 id: talon / name: talon-dsh-plugin 的插入行
 ```
 
+桌面版（Electron）用自己的 `desktop` profile，`dsh plugin --profile desktop` 会被 CLI 拒（desktop 由 Electron 独占）——手动装：
+
+```powershell
+cd ~/.dsh/profiles/desktop
+pnpm add link:C:/Projects/talon/plugins/dsh        # link 进 node_modules
+# 再把 "talon-dsh-plugin" 追加到 package.json 的 dsh.profile.bundles 末尾
+```
+重启桌面版：侧栏出现 **Talon**，页面数据、执行、配对码弹窗都可用（Electron 把 `dsh-app://app` 的 fetch 转发到 desktop host 的 webServer，`/talon-api` 同源路由在桌面版一样通）。
+
 卸载：
 
 ```powershell
@@ -102,6 +111,6 @@ POST   /talon-api/admin/token/reset
 
 ## 已知限制
 
-- Web Client 半边走同源 HTTP 路由，针对 `dsh web` / 浏览器 profile；Electron `file://` 桌面外壳的 `/talon-api` 同源解析可能不可用（套件未验证桌面外壳）。
+- 桌面版（Electron，`desktop` profile）已验证：侧栏 Talon、节点列表、执行、配对码弹窗都通（Electron 把 `dsh-app://app` 的 fetch 经主进程转发到 desktop host 的 webServer）。
 - `/talon-api` 依赖 dsh 的 `webServer` 服务；无 Web 服务的 profile 只提供工具，不提供 UI 路由。
 - 配对码弹窗里的安装脚本地址来自 `TALON_INSTALL_BASE` / `https://dashboard.kites.zone`，只做展示与复制，不在本地执行。

@@ -35,6 +35,7 @@ dsh plugin --profile coder remove talon-dsh-plugin        # 卸载
 ```
 
 - 包名 `talon-dsh-plugin`，见 `plugins/dsh/README.md`（10 个 `talon_*` 工具 + Web Client 的 Talon 管理页）。
+- 桌面版（Electron）用 `desktop` profile，CLI 拒装：手动 `cd ~/.dsh/profiles/desktop && pnpm add link:C:/Projects/talon/plugins/dsh`，再把 `talon-dsh-plugin` 追加到 `package.json` 的 `dsh.profile.bundles`，重启桌面版即可（侧栏 Talon 已验证）。
 - 装法是 `link:` 到本目录，改插件代码后重启 dsh 即生效，不用重装。
 
 ## 约定
