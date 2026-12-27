@@ -23,6 +23,20 @@ hermes plugins install "file:///C:/Projects/talon#plugins/hermes" --force --enab
 - 改了 `dashboard/plugin_api.py`（后端）要重启 gateway 才生效；`plugin.js` 是热加载。
 - 版本跟 Talon 主版本走（`plugin.yaml` 的 `version`）。
 
+## dsh
+
+```powershell
+# 仓库根下执行（pnpm 把它 link 进 profile，并在 dsh.profile.bundles 追加 talon-dsh-plugin）
+dsh plugin --profile coder add ./plugins/dsh   # 工具（headless / coder profile）
+dsh plugin --profile web add ./plugins/dsh     # 带 Web UI 的 profile
+
+dsh --profile coder --dump-config | Select-String talon   # 验证：应出现 id: talon 行
+dsh plugin --profile coder remove talon-dsh-plugin        # 卸载
+```
+
+- 包名 `talon-dsh-plugin`，见 `plugins/dsh/README.md`（10 个 `talon_*` 工具 + Web Client 的 Talon 管理页）。
+- 装法是 `link:` 到本目录，改插件代码后重启 dsh 即生效，不用重装。
+
 ## 约定
 
 - 插件通过 hub 的 HTTP 管理 API（默认 `http://127.0.0.1:18790`，令牌取 `config.toml` 的 `node_token`，可用 `TALON_HUB_URL` / `TALON_HUB_TOKEN` 覆盖）工作，**不直接碰 hub 的数据文件**。
