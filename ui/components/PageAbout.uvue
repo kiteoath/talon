@@ -236,7 +236,7 @@
 					<text class="modal-warn-text">卸载脚本会停止节点并删除程序文件，设置窗口可能随后被关闭。需要输入：{{ uninstallExpectedHint }}</text>
 				</view>
 				<view class="input-row mt-10">
-					<input class="input input-grow" :value="uninstallInput" :placeholder="nodeNameText ? '输入节点名或 DELETE' : '输入 DELETE'" placeholder-style="color:#6B6B73" @input="onUninstallInput" />
+					<input class="input input-grow" :value="uninstallInput" :placeholder="nodeNameText ? '输入节点名或 DELETE' : '输入 DELETE'" placeholder-style="color:#6B6B73" @input="onUninstallInput" @confirm="confirmUninstall" />
 				</view>
 				<text v-if="uninstallConfirmError" class="danger-error">{{ uninstallConfirmError }}</text>
 				<view class="modal-actions">

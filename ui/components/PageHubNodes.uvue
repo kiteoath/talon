@@ -149,16 +149,16 @@
 						</view>
 						<view v-else class="row-actions">
 							<text v-if="isNodeBusy(node)" class="row-hint-text">处理中…</text>
-							<view :class="['row-btn', editingTagsId === node.id ? 'row-btn-active' : '', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click.stop="startEditTags(node)">
+							<view :class="['row-btn', editingTagsId === node.id ? 'row-btn-active' : '', busy || loading ? 'btn-disabled' : '']" hover-class="btn-hover" @click.stop="startEditTags(node)">
 								<text class="row-btn-text">标签</text>
 							</view>
-							<view v-if="canApprove(node)" :class="['row-btn', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click.stop="approve(node)">
+							<view v-if="canApprove(node)" :class="['row-btn', busy || loading ? 'btn-disabled' : '']" hover-class="btn-hover" @click.stop="approve(node)">
 								<text class="row-btn-text">{{ node.status === 'rejected' ? '重新批准' : '批准' }}</text>
 							</view>
-							<view v-if="canReject(node)" :class="['row-btn', pendingReject === node.id ? 'row-btn-danger' : '', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click.stop="reject(node)">
+							<view v-if="canReject(node)" :class="['row-btn', pendingReject === node.id ? 'row-btn-danger' : '', busy || loading ? 'btn-disabled' : '']" hover-class="btn-hover" @click.stop="reject(node)">
 								<text :class="['row-btn-text', pendingReject === node.id ? 'row-btn-danger-text' : '']">{{ pendingReject === node.id ? '确认拒绝' : '拒绝' }}</text>
 							</view>
-							<view v-if="canRemove(node)" :class="['row-btn', pendingRemove === node.id ? 'row-btn-danger' : '', busy ? 'btn-disabled' : '']" hover-class="btn-hover" @click.stop="askRemove(node)">
+							<view v-if="canRemove(node)" :class="['row-btn', pendingRemove === node.id ? 'row-btn-danger' : '', busy || loading ? 'btn-disabled' : '']" hover-class="btn-hover" @click.stop="askRemove(node)">
 								<text :class="['row-btn-text', pendingRemove === node.id ? 'row-btn-danger-text' : '']">{{ pendingRemove === node.id ? '确认移除' : '移除' }}</text>
 							</view>
 						</view>
@@ -255,7 +255,7 @@
 					running: false,
 					nodes: []
 				},
-				loading: true,
+				loading: false,
 				loaded: false,
 				busy: '',
 				pendingRemove: '',
@@ -384,7 +384,7 @@
 				return node && node.builtin ? '127.0.0.1（本机）' : '不显示（管理接口不返回远端 IP）'
 			},
 			toggleExpand(node) {
-				if (!node || !node.id) {
+				if (!node || !node.id || this.loading) {
 					return
 				}
 				this.expandedId = this.expandedId === node.id ? '' : node.id
@@ -396,6 +396,7 @@
 				}
 			},
 			refresh() {
+				if (this.loading) return
 				this.pendingRemove = ''
 				this.pendingReject = ''
 				this.expandedId = ''
@@ -408,6 +409,7 @@
 				this.load()
 			},
 			async load() {
+				if (this.loading) return
 				this.loading = true
 				this.error = ''
 				try {
@@ -430,12 +432,15 @@
 				}
 			},
 			async approve(node) {
+				if (this.loading) {
+					return
+				}
 				this.pendingRemove = ''
 				this.pendingReject = ''
 				await this.runAction('approve', node)
 			},
 			async reject(node) {
-				if (this.busy) {
+				if (this.busy || this.loading) {
 					return
 				}
 				if (this.pendingReject === node.id) {
@@ -449,7 +454,7 @@
 				this.setNotice('warn', '拒绝后该节点会被断开，可重新批准。再次点击「确认拒绝」才会执行。')
 			},
 			askRemove(node) {
-				if (this.busy) {
+				if (this.busy || this.loading) {
 					return
 				}
 				if (this.pendingRemove === node.id) {
@@ -461,7 +466,7 @@
 				this.setNotice('warn', removeConfirmText(node.name))
 			},
 			startEditTags(node) {
-				if (this.busy || this.tagsSaving) {
+				if (this.busy || this.tagsSaving || this.loading) {
 					return
 				}
 				this.pendingRemove = ''
@@ -498,7 +503,7 @@
 				return out
 			},
 			async saveTags(node) {
-				if (this.tagsSaving || this.busy) {
+				if (this.tagsSaving || this.busy || this.loading) {
 					return
 				}
 				const tags = this.parseTags(this.tagDraft)
@@ -535,7 +540,7 @@
 				}
 			},
 			async runAction(kind, node) {
-				if (this.busy) {
+				if (this.busy || this.loading) {
 					return
 				}
 				this.busy = kind + ':' + node.id

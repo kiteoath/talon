@@ -90,7 +90,7 @@
 			<text class="plugin-text">{{ status.message || '未找到可用的 cua-driver。' }}</text>
 			<text class="plugin-sub">把 cua-driver 放到「数据目录」的 plugins/cua/ 下，或加入系统 PATH，然后点下方「刷新」。</text>
 			<view class="btn-row">
-				<view class="btn btn-ghost" hover-class="btn-hover" @click="load">
+				<view :class="['btn', 'btn-ghost', loading ? 'btn-disabled' : '']" hover-class="btn-hover" @click="load">
 					<text class="btn-text">{{ loading ? '刷新中…' : '刷新' }}</text>
 				</view>
 			</view>
@@ -227,7 +227,7 @@
 			return {
 				status: {},
 				loaded: false,
-				loading: true,
+				loading: false,
 				busy: '',
 				error: '',
 				notice: '',
@@ -458,6 +458,7 @@
 				this.notice = message || ''
 			},
 			async load() {
+				if (this.loading) return
 				this.loading = true
 				this.error = ''
 				try {

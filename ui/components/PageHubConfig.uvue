@@ -5,7 +5,7 @@
 				<text class="page-title">配置</text>
 				<text class="page-sub">Hub 端口、令牌与防护参数</text>
 			</view>
-			<view :class="['btn', 'btn-ghost', loading ? 'btn-disabled' : '']" hover-class="btn-hover" @click="load">
+			<view :class="['btn', 'btn-ghost', loading ? 'btn-disabled' : '']" hover-class="btn-hover" @click="refreshAll">
 				<text class="btn-text">{{ loading ? '读取中…' : '刷新' }}</text>
 			</view>
 		</view>
@@ -137,25 +137,27 @@
 
 			<view class="field">
 				<text class="field-label">失败阈值</text>
-				<input class="input" type="number" :value="threshold" placeholder="5" placeholder-style="color:#6B6B73" @input="onThresholdInput" />
+				<input class="input" type="number" :value="threshold" placeholder="5" placeholder-style="color:#6B6B73" @input="onThresholdInput" @confirm="save" />
 				<text class="field-hint">连续失败多少次后拒绝，正整数。</text>
 			</view>
 
 			<view class="field">
 				<text class="field-label">失败窗口</text>
-				<input class="input" :value="failWindow" placeholder="5m" placeholder-style="color:#6B6B73" @input="onFailWindowInput" />
-				<text class="field-hint">统计窗口，例如 5m、1h。</text>
+				<input class="input" :value="failWindow" placeholder="5m" placeholder-style="color:#6B6B73" @input="onFailWindowInput" @blur="validateFailWindowOnBlur" @confirm="save" />
+				<text v-if="failWindowError" class="field-error">{{ failWindowError }}</text>
+				<text class="field-hint">统计窗口，单位支持 ns / us / ms / s / m / h，例如 5m、1h。</text>
 			</view>
 
 			<view class="field">
 				<text class="field-label">封禁时长</text>
-				<input class="input" :value="lockout" placeholder="15m" placeholder-style="color:#6B6B73" @input="onLockoutInput" />
-				<text class="field-hint">触发阈值后封禁多久，例如 15m、1h。</text>
+				<input class="input" :value="lockout" placeholder="15m" placeholder-style="color:#6B6B73" @input="onLockoutInput" @blur="validateLockoutOnBlur" @confirm="save" />
+				<text v-if="lockoutError" class="field-error">{{ lockoutError }}</text>
+				<text class="field-hint">触发阈值后封禁多久，单位支持 ns / us / ms / s / m / h，例如 5m、1h。</text>
 			</view>
 
 			<view class="field">
 				<text class="field-label">可信代理</text>
-				<input class="input mono" :value="proxies" placeholder="127.0.0.1, 10.0.0.0/8" placeholder-style="color:#6B6B73" @input="onProxiesInput" />
+				<input class="input mono" :value="proxies" placeholder="127.0.0.1, 10.0.0.0/8" placeholder-style="color:#6B6B73" @input="onProxiesInput" @confirm="save" />
 				<text class="field-hint">逗号分隔；留空表示清空可信代理列表。</text>
 			</view>
 		</view>
@@ -233,7 +235,7 @@
 			<view class="field browser-field">
 				<text class="field-label">浏览器配置目录（CDP profile，可选）</text>
 				<view class="input-row">
-					<input class="input input-grow" :value="browserProfileDir" :disabled="browserBusyAny" placeholder="例如 C:\Projects\talon\tmp" placeholder-style="color:#6B6B73" @input="onBrowserProfileDirInput" />
+					<input class="input input-grow" :value="browserProfileDir" :disabled="browserBusyAny" placeholder="例如 C:\Projects\talon\tmp" placeholder-style="color:#6B6B73" @input="onBrowserProfileDirInput" @confirm="saveProfileDir" />
 					<view :class="['mini-btn', browserBusyAny ? 'btn-disabled' : '']" hover-class="btn-hover" @click="saveProfileDir">
 						<text class="mini-btn-text">{{ browserBusy === 'profile' ? '保存中…' : '保存' }}</text>
 					</view>
@@ -247,7 +249,7 @@
 			<view class="field browser-field">
 				<text class="field-label">下载代理（可选）</text>
 				<view class="input-row">
-					<input class="input input-grow" :value="browserProxy" :disabled="browserBusyAny" placeholder="http://127.0.0.1:7897" placeholder-style="color:#6B6B73" @input="onBrowserProxyInput" />
+					<input class="input input-grow" :value="browserProxy" :disabled="browserBusyAny" placeholder="http://127.0.0.1:7897" placeholder-style="color:#6B6B73" @input="onBrowserProxyInput" @confirm="saveProxy" />
 					<view :class="['mini-btn', browserBusyAny ? 'btn-disabled' : '']" hover-class="btn-hover" @click="saveProxy">
 						<text class="mini-btn-text">{{ browserBusy === 'proxy' ? '保存中…' : '保存' }}</text>
 					</view>
@@ -260,7 +262,7 @@
 			</view>
 		</view>
 
-		<UpdateMirrorPicker />
+		<UpdateMirrorPicker :reload-token="mirrorReloadToken" />
 		</view>
 	</view>
 </template>
@@ -311,13 +313,16 @@
 			return {
 				info: {},
 				loaded: false,
-				loading: true,
+				loading: false,
 				saving: false,
 				resetting: false,
 				threshold: '',
 				failWindow: '',
 				lockout: '',
 				proxies: '',
+				failWindowError: '',
+				lockoutError: '',
+				mirrorReloadToken: 0,
 				browserInfo: {},
 				browserLoaded: false,
 				browserProfileDir: '',
@@ -489,7 +494,13 @@
 			val(value) {
 				return textOr(value, '—')
 			},
+			refreshAll() {
+				this.load()
+				this.loadBrowser()
+				this.mirrorReloadToken++
+			},
 			async load(applyDraft) {
+				if (this.loading) return
 				const useDraft = applyDraft !== false
 				this.loading = true
 				this.error = ''
@@ -511,6 +522,8 @@
 					this.failWindow = merged.failWindow
 					this.lockout = merged.lockout
 					this.proxies = merged.proxies
+					this.failWindowError = ''
+					this.lockoutError = ''
 					this.tokenRevealed = false
 					this.tokenConfirm = false
 					this.syncDraft()
@@ -547,10 +560,12 @@
 			},
 			onFailWindowInput(e) {
 				this.failWindow = e && e.detail ? e.detail.value : ''
+				this.failWindowError = ''
 				this.syncDraft()
 			},
 			onLockoutInput(e) {
 				this.lockout = e && e.detail ? e.detail.value : ''
+				this.lockoutError = ''
 				this.syncDraft()
 			},
 			onProxiesInput(e) {
@@ -869,6 +884,22 @@
 				}
 				return /^([0-9]+(\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$/.test(s)
 			},
+			validateFailWindowOnBlur() {
+				const value = String(this.failWindow || '').trim()
+				if (this.durationOk(value)) {
+					this.failWindowError = ''
+				} else {
+					this.failWindowError = '失败窗口格式不对，单位支持 ns / us / ms / s / m / h，例如 5m、1h。'
+				}
+			},
+			validateLockoutOnBlur() {
+				const value = String(this.lockout || '').trim()
+				if (this.durationOk(value)) {
+					this.lockoutError = ''
+				} else {
+					this.lockoutError = '封禁时长格式不对，单位支持 ns / us / ms / s / m / h，例如 5m、1h。'
+				}
+			},
 			parseProxies() {
 				const raw = String(this.proxies || '').split(',')
 				const out = []
@@ -904,6 +935,8 @@
 				this.failWindow = this.snapshot.failWindow
 				this.lockout = this.snapshot.lockout
 				this.proxies = this.snapshot.proxies
+				this.failWindowError = ''
+				this.lockoutError = ''
 				this.syncDraft()
 				this.saveResult = {
 					ok: false,
@@ -929,7 +962,10 @@
 					}
 					return
 				}
+				this.failWindowError = ''
+				this.lockoutError = ''
 				if (!this.durationOk(this.failWindow)) {
+					this.failWindowError = '失败窗口格式不对，单位支持 ns / us / ms / s / m / h，例如 5m、1h。'
 					this.saveResult = {
 						ok: false,
 						title: '参数无效',
@@ -938,6 +974,7 @@
 					return
 				}
 				if (!this.durationOk(this.lockout)) {
+					this.lockoutError = '封禁时长格式不对，单位支持 ns / us / ms / s / m / h，例如 5m、1h。'
 					this.saveResult = {
 						ok: false,
 						title: '参数无效',
@@ -1130,6 +1167,13 @@
 
 	.browser-warn {
 		color: #FBBF24;
+	}
+
+	.field-error {
+		font-size: 11px;
+		color: #FCA5A5;
+		line-height: 16px;
+		margin-bottom: 4px;
 	}
 
 	.browser-field {

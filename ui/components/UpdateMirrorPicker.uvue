@@ -57,12 +57,23 @@
 			LoadingCard,
 			ErrorCard
 		},
+		props: {
+			reloadToken: {
+				type: Number,
+				default: 0
+			}
+		},
+		watch: {
+			reloadToken() {
+				this.load()
+			}
+		},
 		data() {
 			return {
 				options: [],
 				mirror: 'github',
 				loaded: false,
-				loading: true,
+				loading: false,
 				busy: '',
 				error: '',
 				notice: '',
@@ -116,6 +127,7 @@
 				return '权威源，Release 附件不限量'
 			},
 			async load() {
+				if (this.loading) return
 				this.loading = true
 				this.error = ''
 				this.notice = ''

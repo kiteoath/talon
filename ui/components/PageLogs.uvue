@@ -5,7 +5,7 @@
 				<text class="page-title">日志与审计</text>
 				<text class="page-sub">本机运行日志与调用审计记录（审计默认保留 7 天）</text>
 			</view>
-			<view class="btn btn-ghost" hover-class="btn-hover" @click="refreshCurrent">
+			<view :class="['btn', 'btn-ghost', currentLoading ? 'btn-disabled' : '']" hover-class="btn-hover" @click="refreshCurrent">
 				<text class="btn-text">{{ currentLoading ? '读取中…' : '刷新' }}</text>
 			</view>
 		</view>
@@ -210,7 +210,7 @@
 					truncated: false,
 					message: ''
 				},
-				logLoading: true,
+				logLoading: false,
 				logError: '',
 				logBusy: '',
 				logNotice: '',
@@ -391,9 +391,7 @@
 				this.auditSearch = e && e.detail ? e.detail.value : ''
 			},
 			async loadLogs() {
-				if (this.logLoading && this.rawLogCount > 0) {
-					return
-				}
+				if (this.logLoading) return
 				this.logLoading = true
 				this.logError = ''
 				try {

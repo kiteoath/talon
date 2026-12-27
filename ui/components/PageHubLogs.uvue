@@ -6,7 +6,7 @@
 				<text class="page-sub">{{ activeTab === 'audit' ? 'Hub 管理 API 的审计记录（按时间倒序）' : '本机 Hub 的最新日志' }}</text>
 			</view>
 			<view class="head-actions">
-				<view v-if="activeTab === 'service'" class="btn btn-ghost" hover-class="btn-hover" @click="openFolder">
+				<view v-if="activeTab === 'service'" :class="['btn', 'btn-ghost', folderBusy ? 'btn-disabled' : '']" hover-class="btn-hover" @click="openFolder">
 					<text class="btn-text">打开所在文件夹</text>
 				</view>
 				<view :class="['btn', 'btn-ghost', activeTab === 'audit' ? 'btn-gap' : '', currentLoading ? 'btn-disabled' : '']" hover-class="btn-hover" @click="refreshCurrent">
@@ -166,8 +166,9 @@
 					lines: []
 				},
 				loaded: false,
-				loading: true,
+				loading: false,
 				error: '',
+				folderBusy: false,
 				folderResult: {
 					ok: false,
 					title: '',
@@ -311,6 +312,7 @@
 				}
 			},
 			async load() {
+				if (this.loading) return
 				this.loading = true
 				this.error = ''
 				try {
@@ -331,6 +333,8 @@
 				}
 			},
 			async openFolder() {
+				if (this.folderBusy) return
+				this.folderBusy = true
 				this.error = ''
 				this.folderResult = {
 					ok: false,
@@ -350,6 +354,8 @@
 						title: '打开日志位置失败',
 						message: errorText(e)
 					}
+				} finally {
+					this.folderBusy = false
 				}
 			}
 		}

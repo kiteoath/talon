@@ -5,7 +5,7 @@
 				<text class="page-title">更新</text>
 				<text class="page-sub">Hub 版本与程序更新</text>
 			</view>
-			<view :class="['btn', 'btn-ghost', loadingVersion ? 'btn-disabled' : '']" hover-class="btn-hover" @click="loadVersion">
+			<view :class="['btn', 'btn-ghost', loadingVersion || applying ? 'btn-disabled' : '']" hover-class="btn-hover" @click="refreshVersion">
 				<text class="btn-text">{{ loadingVersion ? '读取中…' : '刷新' }}</text>
 			</view>
 		</view>
@@ -54,7 +54,7 @@
 		<view class="card">
 			<view class="card-head-row">
 				<text class="card-title">更新</text>
-				<view :class="['btn', 'btn-ghost', checking ? 'btn-disabled' : '']" hover-class="btn-hover" @click="checkUpdate">
+				<view :class="['btn', 'btn-ghost', checking || applying ? 'btn-disabled' : '']" hover-class="btn-hover" @click="checkUpdate">
 					<text class="btn-text">{{ checking ? '检查中…' : '检查更新' }}</text>
 				</view>
 			</view>
@@ -106,6 +106,7 @@
 			<view v-if="applying" class="result result-warn mt-10">
 				<text class="result-title">正在执行更新…</text>
 				<text class="result-msg">正在下载并替换当前程序文件（talon.exe / talon），请勿关闭窗口。</text>
+				<text class="field-hint">正在更新，请稍候</text>
 			</view>
 
 			<view v-if="updateResult" :class="['result', updateResult.ok ? 'result-ok' : 'result-error', 'mt-10']">
@@ -164,7 +165,7 @@
 			return {
 				version: {},
 				versionLoaded: false,
-				loadingVersion: true,
+				loadingVersion: false,
 				checking: false,
 				applying: false,
 				updateInfo: null,
@@ -206,7 +207,15 @@
 					message: message || ''
 				}
 			},
+			refreshVersion() {
+				if (this.applying) {
+					this.setAction('error', '正在更新，请稍候', '请等待当前更新完成后再刷新。')
+					return
+				}
+				this.loadVersion()
+			},
 			async loadVersion() {
+				if (this.loadingVersion) return
 				this.loadingVersion = true
 				this.error = ''
 				try {
@@ -220,7 +229,11 @@
 				}
 			},
 			async checkUpdate() {
-				if (this.checking || this.applying) {
+				if (this.applying) {
+					this.setAction('error', '正在更新，请稍候', '请等待当前更新完成后再检查更新。')
+					return
+				}
+				if (this.checking) {
 					return
 				}
 				this.checking = true
