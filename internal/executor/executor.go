@@ -264,6 +264,7 @@ func shellExec(ctx context.Context, raw json.RawMessage, sink func(Chunk)) (Resu
 	// 不用 exec.CommandContext：它只 kill 直接子进程，孙进程会脱管。
 	// 进程树由下面的 processTree 负责，超时/取消时整棵树一起终止。
 	cmd := exec.Command(name, args...)
+	hideConsoleWindow(cmd)
 	cmd.Dir = p.Cwd
 	if len(p.Env) > 0 {
 		env := os.Environ()
@@ -278,9 +279,15 @@ func shellExec(ctx context.Context, raw json.RawMessage, sink func(Chunk)) (Resu
 		cmd.Env = env
 	}
 
+	// PowerShell 在 Windows 上按系统 ANSI 代码页输出（前置里设置的
+	// [Console]::OutputEncoding=Encoding.Default），这里把字节流转回 UTF-8；
+	// stdout/stderr 各自持有独立的解码器，避免两个流的多字节状态互相污染。
+	cp := systemANSICodePage()
+	stdoutDec := newANSIDecoder(cp)
+	stderrDec := newANSIDecoder(cp)
 	w := &writerSet{sink: sink}
-	cmd.Stdout = namedWriter{stream: "stdout", set: w}
-	cmd.Stderr = namedWriter{stream: "stderr", set: w}
+	cmd.Stdout = namedWriter{stream: "stdout", set: w, dec: stdoutDec}
+	cmd.Stderr = namedWriter{stream: "stderr", set: w, dec: stderrDec}
 
 	// 与 exec.CommandContext 一致：ctx 在启动前已经结束时不再拉起进程。
 	if runCtx.Err() != nil {
@@ -324,6 +331,9 @@ func shellExec(ctx context.Context, raw json.RawMessage, sink func(Chunk)) (Resu
 		tree.kill()
 		err = <-done
 	}
+	// Wait 返回时管道复制已经结束：冲掉解码器里可能残留的截断字节。
+	w.emit("stdout", stdoutDec.Flush())
+	w.emit("stderr", stderrDec.Flush())
 	res := Result{DurationMS: elapsed(start), ExitCode: 0}
 
 	if runCtx.Err() == context.DeadlineExceeded {
@@ -353,16 +363,21 @@ func shellExec(ctx context.Context, raw json.RawMessage, sink func(Chunk)) (Resu
 
 func shellCommand(command string) (string, []string) {
 	if runtime.GOOS == "windows" {
-		// Windows PowerShell 默认按控制台代码页输出（中文系统是 GBK/936），
-		// 上层按 UTF-8 解码，中文和任何非 ASCII 字符都会变成乱码。
-		// 在用户的命令前先把管道与 console 的输出编码切到 UTF-8。
-		// 输入侧不需要处理：Go 用 CreateProcessW 传参，本来就是 UTF-16，
+		// Windows PowerShell 5.1 用 [Console]::OutputEncoding 解码原生进程
+		// 的 stdout，也用它编码自己写到管道的输出。但旧式 ANSI 程序
+		// （hostname.exe、ipconfig 等）无视控制台代码页，直接输出系统 ANSI
+		// 编码（中文系统是 GBK/936）的字节：把 OutputEncoding 设成 UTF-8
+		// 会把这些 GBK 字节当 UTF-8 解成 U+FFFD，字节被不可逆地毁掉。
+		// 因此这里让 PowerShell 按系统 ANSI 代码页（Encoding.Default）编解码，
+		// Go 侧再用 streamDecoder 转成 UTF-8。$OutputEncoding 保留 UTF-8，
+		// 那是 PS 管道传给原生进程 stdin 的编码，与输出无关。
+		// 输入参数不需要处理：Go 用 CreateProcessW 传参，本来就是 UTF-16，
 		// 中文参数能正确送达（已实测 '中文' -eq 码点拼接 为真）。
-		const utf8Prelude = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; " +
+		const ansiPrelude = "[Console]::OutputEncoding=[System.Text.Encoding]::Default; " +
 			"$OutputEncoding=[System.Text.Encoding]::UTF8; "
 		return "powershell.exe", []string{
 			"-NoLogo", "-NoProfile", "-NonInteractive",
-			"-ExecutionPolicy", "Bypass", "-Command", utf8Prelude + command,
+			"-ExecutionPolicy", "Bypass", "-Command", ansiPrelude + command,
 		}
 	}
 	// Linux/macOS：优先 bash —— 用户写 [[ ]]、source、依赖 profile 里 PATH 的命令
@@ -381,16 +396,29 @@ type writerSet struct {
 type namedWriter struct {
 	stream string
 	set    *writerSet
+	dec    *streamDecoder // nil 表示直通（非 Windows / 单测直接构造）
 }
 
 func (w namedWriter) Write(p []byte) (int, error) {
-	if w.set.sink != nil && len(p) > 0 {
-		data := append([]byte(nil), p...)
-		w.set.mu.Lock()
-		w.set.sink(Chunk{Stream: w.stream, Data: data})
-		w.set.mu.Unlock()
+	if len(p) > 0 {
+		data := p
+		if w.dec != nil {
+			data = w.dec.Write(p)
+		} else {
+			data = append([]byte(nil), p...)
+		}
+		w.set.emit(w.stream, data)
 	}
 	return len(p), nil
+}
+
+func (w *writerSet) emit(stream string, data []byte) {
+	if w.sink == nil || len(data) == 0 {
+		return
+	}
+	w.mu.Lock()
+	w.sink(Chunk{Stream: stream, Data: data})
+	w.mu.Unlock()
 }
 
 func elapsed(start time.Time) int64 {

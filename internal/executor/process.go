@@ -122,6 +122,11 @@ type managedProcess struct {
 	plat *platformProc
 	done chan struct{}
 
+	// shellCommand() 在 Windows 上输出系统 ANSI 字节；每个流持有独立的
+	// 流式解码器，写到环形缓冲前先转成 UTF-8。
+	stdoutDec *streamDecoder
+	stderrDec *streamDecoder
+
 	mu       sync.Mutex
 	running  bool
 	exitCode int
@@ -269,6 +274,13 @@ func (p *managedProcess) readLog(offset, limit int64) ([]ProcessLogChunk, int64,
 
 func (p *managedProcess) wait() {
 	err := p.cmd.Wait()
+	// Wait 返回时管道复制已经结束：冲掉解码器里可能残留的截断字节。
+	if p.stdoutDec != nil {
+		p.appendOutput("stdout", p.stdoutDec.Flush())
+	}
+	if p.stderrDec != nil {
+		p.appendOutput("stderr", p.stderrDec.Flush())
+	}
 	code := processExitCode(p.cmd.ProcessState, err)
 	p.mu.Lock()
 	p.running = false
@@ -335,6 +347,9 @@ func (m *processManager) start(p ProcessStartParams) (*ProcessStartResult, error
 	}
 
 	now := time.Now()
+	cp := systemANSICodePage()
+	stdoutDec := newANSIDecoder(cp)
+	stderrDec := newANSIDecoder(cp)
 	proc := &managedProcess{
 		id:        newProcessID(),
 		name:      name,
@@ -344,10 +359,12 @@ func (m *processManager) start(p ProcessStartParams) (*ProcessStartResult, error
 		cmd:       cmd,
 		done:      make(chan struct{}),
 		running:   true,
+		stdoutDec: stdoutDec,
+		stderrDec: stderrDec,
 	}
 	// 先挂 writer 再 Start：进程一启动的输出也不能丢。
-	cmd.Stdout = processOutputWriter{proc: proc, stream: "stdout"}
-	cmd.Stderr = processOutputWriter{proc: proc, stream: "stderr"}
+	cmd.Stdout = processOutputWriter{proc: proc, stream: "stdout", dec: stdoutDec}
+	cmd.Stderr = processOutputWriter{proc: proc, stream: "stderr", dec: stderrDec}
 
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("process.start: %w", err)
@@ -377,11 +394,18 @@ func (m *processManager) start(p ProcessStartParams) (*ProcessStartResult, error
 type processOutputWriter struct {
 	proc   *managedProcess
 	stream string
+	dec    *streamDecoder
 }
 
 func (w processOutputWriter) Write(p []byte) (int, error) {
 	if len(p) > 0 {
-		w.proc.appendOutput(w.stream, p)
+		data := p
+		if w.dec != nil {
+			data = w.dec.Write(p)
+		}
+		if len(data) > 0 {
+			w.proc.appendOutput(w.stream, data)
+		}
 	}
 	return len(p), nil
 }

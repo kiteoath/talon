@@ -24,7 +24,9 @@ type platformProc struct {
 
 func prepareProcessCommand(cmd *exec.Cmd) {
 	// 子进程通过 CreateProcess 正常创建；Job Object 在 Start 之后立即挂上。
-	_ = cmd
+	// 与 shell.exec 一样不创建可见控制台窗口（talond.exe 是 GUI 子系统，
+	// 没有可继承的控制台）。
+	hideConsoleWindow(cmd)
 }
 
 func attachProcessToPlatform(cmd *exec.Cmd) (*platformProc, error) {
