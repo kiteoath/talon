@@ -10,9 +10,10 @@ import subprocess
 import sys
 import time
 
-PROJ = r"C:\Projects\talon"
+HERE = os.path.dirname(os.path.abspath(__file__))
+PROJ = os.path.dirname(os.path.dirname(HERE))  # scripts/verify -> repo 根
 EXE = os.path.join(PROJ, "talon.exe")
-os.chdir(PROJ)
+os.chdir(HERE)
 
 # (脚本, 参数, 是否在 agent 会话里预期失败)
 SCRIPTS = [

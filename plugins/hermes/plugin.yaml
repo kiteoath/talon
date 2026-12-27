@@ -1,0 +1,13 @@
+name: talon
+version: "0.5.0"
+description: 在其他机器上执行命令、读写文件、截图、托管后台进程、操作鼠标键盘、弹通知（hub + node 架构）
+provides_tools:
+  - talon_nodes
+  - talon_exec
+  - talon_fs_list
+  - talon_fs_read
+  - talon_fs_write
+  - talon_screenshot
+  - talon_process
+  - talon_computer
+  - talon_notify

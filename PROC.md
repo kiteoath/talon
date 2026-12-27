@@ -32,7 +32,7 @@ process.kill   → TERM / KILL
 
 ## 验收
 
-`verify-proc.py`（随机端口 + 临时目录，自起自清）：
+`scripts/verify/verify-proc.py`（随机端口 + 临时目录，自起自清）：
 
 ```
 14/14 通过  ALL PASS
@@ -48,7 +48,7 @@ process.kill   → TERM / KILL
 
 生产冒烟（连 18790）：`process.start/list/log/kill` 在远端节点全通，`18/18 ALL PASS`。
 
-回归：`verify.py` 21/21、`verify-pty.py` 13/13、`go build/vet/test` 全绿、Linux 交叉编译通过。
+回归：`scripts/verify/verify.py` 21/21、`scripts/verify/verify-pty.py` 13/13、`go build/vet/test` 全绿、Linux 交叉编译通过。
 
 ## 一并修掉
 

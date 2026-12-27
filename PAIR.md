@@ -32,7 +32,7 @@ welcome 帧                       → 增加 "node_token":"tln_p_xxx"
 
 ## 验收
 
-`verify-pair.py`（随机端口 + 临时目录）：
+`scripts/verify/verify-pair.py`（随机端口 + 临时目录）：
 
 ```
 11/11 通过  ALL PASS
@@ -47,7 +47,7 @@ welcome 帧                       → 增加 "node_token":"tln_p_xxx"
 
 生产冒烟（连 18790）：生成码 → 临时 node 接入 → 自动批准 → 清理测试节点，`5/5 ALL PASS`。
 
-回归：`verify.py` 21/21、`verify-pty.py` 13/13、`verify-proc.py` 14/14、`verify-computer.py` 12/12。
+回归：`scripts/verify/verify.py` 21/21、`scripts/verify/verify-pty.py` 13/13、`scripts/verify/verify-proc.py` 14/14、`scripts/verify/verify-computer.py` 12/12。
 
 ## 尚未覆盖
 

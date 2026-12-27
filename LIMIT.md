@@ -47,13 +47,13 @@ HTTP 503
 | 终止 | `abortOutputLimit`：先 `signalExec(run,"TERM")`，再 `finishExec(..., "OUTPUT_LIMIT")` |
 | 竞态 | 正常退出后**再查一次** `outputLimitError()`，防止输出与 exec.exit 同时到达时被当成成功 |
 | 连接计数 | `Hub.wsConns` + `mu`；`acquireConn` / `releaseConn` |
-| 默认值 | 64 MiB / 256，对现有测试全部无感（verify.py 21/21） |
+| 默认值 | 64 MiB / 256，对现有测试全部无感（scripts/verify/verify.py 21/21） |
 
 改动文件：`cmd/talon/main.go`、`internal/hub/{api.go,exec.go,hub.go,limit_test.go}`。
 
 ## 验收
 
-`verify-limit.py`（自起 4 个实例，随机端口 + exe 同级临时目录）：
+`scripts/verify/verify-limit.py`（自起 4 个实例，随机端口 + exe 同级临时目录）：
 
 ```
 12/12 通过  ALL PASS
@@ -71,16 +71,16 @@ HTTP 503
   ✓ --max-connections 0 不限制
 ```
 
-回归：`verify.py` 21/21、`verify-pty.py` 13/13、`verify-proc.py` 14/14、
-`verify-lease.py` 14/14、`verify-pair.py` 11/11、`go test ./...` 全绿、Linux 交叉编译通过。
+回归：`scripts/verify/verify.py` 21/21、`scripts/verify/verify-pty.py` 13/13、`scripts/verify/verify-proc.py` 14/14、
+`scripts/verify/verify-lease.py` 14/14、`scripts/verify/verify-pair.py` 11/11、`go test ./...` 全绿、Linux 交叉编译通过。
 
 生产冒烟（18790，默认参数）：hub 重启后三节点全上线，`/invoke` 返回 `PROD_OK`。
 
 ## 备注
 
 - 验收脚本第一版把临时目录建在系统 Temp，本机目录策略让 hub 静默起不来（`/health` 一直超时）。
-  项目里 `verify.py` 一直是 `mkdtemp(dir=exe_dir)`，其余 6 个脚本已统一成同样做法。
-- `verify-computer.py` / `verify-notify.py` 在 Hermes 会话里跑时，临时 node 继承受限令牌，
+  项目里 `scripts/verify/verify.py` 一直是 `mkdtemp(dir=exe_dir)`，其余 6 个脚本已统一成同样做法。
+- `scripts/verify/verify-computer.py` / `scripts/verify/verify-notify.py` 在 Hermes 会话里跑时，临时 node 继承受限令牌，
   GUI 用例会失败（`NOTIFY_UNAVAILABLE`、点击不生效）。生产部署（计划任务 / Highest）下
   实测通过：`notify` 返回 `bubble`，`computer.act type` 在记事本里成功写入 `HELLO123`，
   截图返回真实桌面。GUI 验收必须在生产布局下做。

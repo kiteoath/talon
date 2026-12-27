@@ -1,6 +1,6 @@
 # Talon MCP Server 实现报告
 
-对应契约：`MCP.md`（本实现以 stdio 传输为主路径）。本轮**未改** `PROTOCOL.md`、`MCP.md`、任何 `verify-*.py`，也**没有运行** `verify-mcp.py`。
+对应契约：`MCP.md`（本实现以 stdio 传输为主路径）。本轮**未改** `PROTOCOL.md`、`MCP.md`、任何 `verify-*.py`，也**没有运行** `scripts/verify/verify-mcp.py`。
 
 ## 1. 做了什么
 
@@ -118,9 +118,9 @@ internal/logging/logging.go 仅新增 SetupPrefix(dataDir, prefix)；原 Setup �
 
 ## 3. 已知限制 / 需要知道的环境问题
 
-1. **`hostname` 的 PATH 解析（重要）**：本机 DSH 环境把 Hermes 的 MSYS `git\usr\bin` 排在 `C:\Windows\System32` 前面，`hostname` 会命中 MSYS 版 `hostname.exe`。该程序在沙箱内需要创建命名内核对象，会以 `NtCreateDirectoryObject(...): 0xC0000022` 崩溃。MCP 契约要求 `command` 原样交给 executor，且本任务禁止改 executor 行为，所以 MCP 层不能替用户改 PATH。自测时通过把 `C:\Windows\System32` 放在子进程 PATH 最前（正常用户环境本来就是这个顺序）拿到了真实主机名 `lavm-mrrtsvucqx`。如果 `verify-mcp.py` 从同一个 Hermes shell 启动，第 4 条可能同样受这个环境 PATH 影响，需要在 System32 优先的 PATH 下跑。
+1. **`hostname` 的 PATH 解析（重要）**：本机 DSH 环境把 Hermes 的 MSYS `git\usr\bin` 排在 `C:\Windows\System32` 前面，`hostname` 会命中 MSYS 版 `hostname.exe`。该程序在沙箱内需要创建命名内核对象，会以 `NtCreateDirectoryObject(...): 0xC0000022` 崩溃。MCP 契约要求 `command` 原样交给 executor，且本任务禁止改 executor 行为，所以 MCP 层不能替用户改 PATH。自测时通过把 `C:\Windows\System32` 放在子进程 PATH 最前（正常用户环境本来就是这个顺序）拿到了真实主机名 `lavm-mrrtsvucqx`。如果 `scripts/verify/verify-mcp.py` 从同一个 Hermes shell 启动，第 4 条可能同样受这个环境 PATH 影响，需要在 System32 优先的 PATH 下跑。
 2. `--max-output` 只截断 text；`structuredContent` 里的 `fs_read.content`/payload 不二次截断，避免破坏结构化数据。
-3. `talon_fs_read` 在 hub 返回字段之外额外放了 `structuredContent.content`（解码后的文本），这是 `verify-mcp.py` 第 8 条读取的字段；`text` 仍是 hub 返回 JSON 的紧凑序列化。
+3. `talon_fs_read` 在 hub 返回字段之外额外放了 `structuredContent.content`（解码后的文本），这是 `scripts/verify/verify-mcp.py` 第 8 条读取的字段；`text` 仍是 hub 返回 JSON 的紧凑序列化。
 4. `talon_process` 的 `log` 保留 hub 的 base64 chunks；契约 §3.3 只要求 `chunks/next_offset/exited`，没有要求解码。
 5. `--token` 一旦显式传入仍会出现在命令行（与所有 CLI 参数一样）；安全路径是环境变量 `TALON_HUB_TOKEN` 或 config.toml。
 6. 首次自测的一个临时目录 `.dsh-mcp-run-_c7hys91` 是 Python `mkdtemp` 在沙箱里生成的非继承 ACL 目录；探测进程随后无法在其下建子目录，也无法删除它。该目录为空；其余临时目录与一次性探针已删除。沙箱 ACL 修复脚本因本会话没有审批通道而无法运行。
@@ -160,7 +160,7 @@ ok  	talon/internal/uikit/widget	(cached)
 
 ### 4.2 端到端：临时 hub + `talon mcp` + 真实命令
 
-用一个一次性 Python 探针（放在 `.dsh-mcp-selftest/`，跑完已删）启动临时 hub（随机空闲端口、临时 data-dir，位于项目下 `.dsh-mcp-run-*`），再用 stdio 与 `talon.exe mcp` 对话。**未运行 `verify-mcp.py`。**
+用一个一次性 Python 探针（放在 `.dsh-mcp-selftest/`，跑完已删）启动临时 hub（随机空闲端口、临时 data-dir，位于项目下 `.dsh-mcp-run-*`），再用 stdio 与 `talon.exe mcp` 对话。**未运行 `scripts/verify/verify-mcp.py`。**
 
 真实输出（原样）：
 

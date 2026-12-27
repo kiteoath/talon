@@ -28,7 +28,7 @@ notify {"title":"...","body":"...","sound":true,"duration":"short"}
 
 ## 验收
 
-`verify-notify.py`（随机端口 + 临时目录）：
+`scripts/verify/verify-notify.py`（随机端口 + 临时目录）：
 
 ```
 9/9 通过  ALL PASS
@@ -42,7 +42,7 @@ notify {"title":"...","body":"...","sound":true,"duration":"short"}
 
 生产冒烟（连 18790）：`{"ok":true,"method":"bubble","duration_ms":23}`。
 
-回归：`verify.py` 21/21、`verify-pty.py` 13/13、`verify-proc.py` 14/14、`verify-computer.py` 12/12、`verify-pair.py` 11/11。
+回归：`scripts/verify/verify.py` 21/21、`scripts/verify/verify-pty.py` 13/13、`scripts/verify/verify-proc.py` 14/14、`scripts/verify/verify-computer.py` 12/12、`scripts/verify/verify-pair.py` 11/11。
 
 ## 关于 dsh 的阻塞报告
 

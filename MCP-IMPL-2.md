@@ -2,7 +2,7 @@
 
 对应契约：`MCP.md` §2、§7。
 
-本轮只增加 HTTP 传输。**未修改** `PROTOCOL.md`、`MCP.md`、`verify-mcp.py` 或任何 `verify-*.py`，也**没有运行** `verify-mcp.py`／任何 `verify-*.py`。没有引入第三方依赖（只用 `net/http` 等标准库）。
+本轮只增加 HTTP 传输。**未修改** `PROTOCOL.md`、`MCP.md`、`scripts/verify/verify-mcp.py` 或任何 `verify-*.py`，也**没有运行** `scripts/verify/verify-mcp.py`／任何 `verify-*.py`。没有引入第三方依赖（只用 `net/http` 等标准库）。
 
 ## 1. 结论
 
@@ -208,4 +208,4 @@ ok  	talon/internal/uikit/widget	0.800s
 
 - 临时目录 `.dsh-mcp2-f8e0ed82`（含临时 `talon.exe`、hub data-dir、探针脚本）已删除，`Test-Path` 为 `False`。
 - 没有残留的测试进程。
-- **没有运行** `verify-mcp.py` 或任何 `verify-*.py`；按任务要求，第 10 条应由验收方在最终验收时执行。上面的真实 HTTP 自测与 `verify-mcp.py` 第 10 条的请求序列等价（`initialize` + `talon_nodes`），预期该条从 SKIP 变为 PASS。
+- **没有运行** `scripts/verify/verify-mcp.py` 或任何 `verify-*.py`；按任务要求，第 10 条应由验收方在最终验收时执行。上面的真实 HTTP 自测与 `scripts/verify/verify-mcp.py` 第 10 条的请求序列等价（`initialize` + `talon_nodes`），预期该条从 SKIP 变为 PASS。

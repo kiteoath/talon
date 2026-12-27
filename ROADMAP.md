@@ -56,7 +56,7 @@
 | 7.2 | 七个原语：`targets` / `navigate` / `snapshot` / `evaluate` / `click(ref)` / `type(ref)` / `screenshot`。<br>**ref = `backendDOMNodeId`**，不用 CSS selector：selector 随页面改版失效，backendNodeId 由浏览器自己给、页面重载后自然作废——这正是 OpenClaw「refs stable within a page load」的语义。 | 1 天 |
 | 7.3 | 能力声明与降级：`browser.cdp` 进全平台基础能力；端口不通 / 没有页面目标 / CDP 报错 → `CDP_UNREACHABLE` / `CDP_NO_TARGET` / `CDP_ERROR` / `BAD_PARAMS`，不 panic | 0.5 天 |
 | 7.4 | 真机联调：本机 Edge 独立 profile 起调试端口，七个 op 逐个跑通 | 0.5 天 |
-| 7.5 | 验收脚本 `verify-cdp.py`（自起临时 Edge profile，跑完自清） | 0.5 天 |
+| 7.5 | 验收脚本 `scripts/verify/verify-cdp.py`（自起临时 Edge profile，跑完自清） | 0.5 天 |
 
 **合计 ≈ 4 天。**
 
@@ -68,26 +68,26 @@
 | 7.3 | `composeCaps` 把 `browser.cdp` 放进全平台基础能力；四类错误码 `CDP_UNREACHABLE` / `CDP_NO_TARGET` / `CDP_ERROR` / `BAD_PARAMS` | ✅ 完成 |
 | 契约 | `browser_contract_test.go` 11 个用例，假 CDP 服务端（HTTP `/json/list` + WebSocket JSON-RPC） | ✅ 全绿；全量 11 包不变红 |
 | 7.4 | 真机联调：Edge 158 headless，独立 profile，端口 9333 | ✅ 七个 op 全通。**动作真生效**：按钮点击后状态变 `clicked-ok`、输入框里是 `你好 talon`（截图 `docs/cdp-live.png`） |
-| 7.5 | `verify-cdp.py` 验收脚本（自起临时 Edge profile、跑完自清） | ✅ 完成：31/31 全过（8.6 s）；已加入 `run-all-verify.py`。覆盖 launch/targets/navigate/snapshot/evaluate/click/type/screenshot/cookies/pdf 十项，断言验实际效果（标题、点击后状态、输入值、PNG/PDF 魔数、httpOnly cookie） |
+| 7.5 | `scripts/verify/verify-cdp.py` 验收脚本（自起临时 Edge profile、跑完自清） | ✅ 完成：31/31 全过（8.6 s）；已加入 `run-all-scripts/verify/verify.py`。覆盖 launch/targets/navigate/snapshot/evaluate/click/type/screenshot/cookies/pdf 十项，断言验实际效果（标题、点击后状态、输入值、PNG/PDF 魔数、httpOnly cookie） |
 
 ### 全量回归（2026-12-12，除第七期）
 
-**脚本侧 12 个**（`run-all-verify.py` 串行跑，各自起临时 hub、跑完自清）：
+**脚本侧 12 个**（`run-all-scripts/verify/verify.py` 串行跑，各自起临时 hub、跑完自清）：
 
 | 脚本 | 结果 |
 |---|---|
-| verify.py（基础 21 项） | ✅ PASS |
-| verify-pty.py | ✅ PASS |
-| verify-proc.py | ✅ PASS |
-| verify-pair.py | ✅ PASS |
-| verify-lease.py | ✅ PASS（14/14，单跑；并发跑时偶发连接重置） |
-| verify-limit.py | ✅ PASS（12/12） |
-| verify-nodeid.py | ✅ PASS |
-| verify-exec-cli.py | ✅ PASS |
-| verify-mcp.py | ✅ PASS |
-| verify-linux-caps.py | ✅ PASS（29/29） |
-| verify-computer.py | ⚠️ 会话内预期失败（临时 node 继承受限令牌），改由真机验替代 |
-| verify-notify.py | ⚠️ 同上 |
+| scripts/verify/verify.py（基础 21 项） | ✅ PASS |
+| scripts/verify/verify-pty.py | ✅ PASS |
+| scripts/verify/verify-proc.py | ✅ PASS |
+| scripts/verify/verify-pair.py | ✅ PASS |
+| scripts/verify/verify-lease.py | ✅ PASS（14/14，单跑；并发跑时偶发连接重置） |
+| scripts/verify/verify-limit.py | ✅ PASS（12/12） |
+| scripts/verify/verify-nodeid.py | ✅ PASS |
+| scripts/verify/verify-exec-cli.py | ✅ PASS |
+| scripts/verify/verify-mcp.py | ✅ PASS |
+| scripts/verify/verify-linux-caps.py | ✅ PASS（29/29） |
+| scripts/verify/verify-computer.py | ⚠️ 会话内预期失败（临时 node 继承受限令牌），改由真机验替代 |
+| scripts/verify/verify-notify.py | ⚠️ 同上 |
 
 **真机侧**（对生产 hub + 两个真实节点）：
 

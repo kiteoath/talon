@@ -93,8 +93,8 @@ install -m 755 build/bin/talon-ui /opt/talon/talon-ui    # 与 talon 同目录
 ## 验收
 
 ```bash
-python verify-linux-caps.py            # 连生产 hub，对 Linux 节点逐项验证
-python verify-linux-caps.py --node <名字>
+python scripts/verify/verify-linux-caps.py            # 连生产 hub，对 Linux 节点逐项验证
+python scripts/verify/verify-linux-caps.py --node <名字>
 ```
 
 覆盖 29 项，含：能力表对齐、截图尺寸与非黑判定、jpeg 缩放、fs 读写回读、

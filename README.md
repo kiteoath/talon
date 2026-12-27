@@ -242,6 +242,10 @@ internal/executor/  各能力的平台实现（*_windows.go / *_other.go），�
 internal/protocol/  帧格式、读写超时
 internal/tray/      托盘状态机；Windows systray + Linux SNI/XEmbed 实现
 internal/ui/        UI 的后端绑定
+ui/                 uni-app x 前端（HBuilderX 编译到 cmd/talon-ui/frontend/dist）
+plugins/            各 agent 的 Talon 插件：plugins/hermes/（Hermes）、plugins/dsh/（DeepSeek Harness）；见 plugins/README.md
+scripts/verify/     验收脚本（verify-*.py、run-all-verify.py）
+deploy/             安装包 / 服务单元 / 打包脚本
 ```
 
 ## 验收
@@ -249,14 +253,14 @@ internal/ui/        UI 的后端绑定
 每个能力都有独立的验收脚本，全部自起临时实例、跑完清理、不碰生产端口：
 
 ```bash
-python verify.py            # 21 项：核心 + 安全 + 弱网
-python verify-pty.py        # 13 项：交互式会话
-python verify-proc.py       # 14 项：后台进程
-python verify-computer.py   # 12 项：桌面操作
-python verify-pair.py       # 11 项：配对码
-python verify-notify.py     #  9 项：通知
-python verify-lease.py      # 14 项：屏幕租约
-python verify-limit.py      # 输出与连接上限
+python scripts/verify/verify.py            # 21 项：核心 + 安全 + 弱网
+python scripts/verify/verify-pty.py        # 13 项：交互式会话
+python scripts/verify/verify-proc.py       # 14 项：后台进程
+python scripts/verify/verify-computer.py   # 12 项：桌面操作
+python scripts/verify/verify-pair.py       # 11 项：配对码
+python scripts/verify/verify-notify.py     #  9 项：通知
+python scripts/verify/verify-lease.py      # 14 项：屏幕租约
+python scripts/verify/verify-limit.py      # 输出与连接上限
 ```
 
 `go test ./...` 覆盖协议、配置、租约、配对、执行器边界。

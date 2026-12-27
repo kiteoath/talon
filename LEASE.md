@@ -33,7 +33,7 @@ GET    /lease                  → {"leases":[...]}
 
 ## 验收
 
-`verify-lease.py`（随机端口 + 临时目录）：
+`scripts/verify/verify-lease.py`（随机端口 + 临时目录）：
 
 ```
 14/14 通过  ALL PASS
@@ -51,7 +51,7 @@ GET    /lease                  → {"leases":[...]}
 
 生产冒烟（连 18790）：申请租约 → 他人 409 → 持有者成功 → DELETE → 他人成功。
 
-回归：`verify.py` 21/21、`verify-pty.py` 13/13、`verify-proc.py` 14/14、`verify-computer.py` 12/12、`verify-pair.py` 11/11、`verify-notify.py` 9/9、`go test ./...` 全绿。
+回归：`scripts/verify/verify.py` 21/21、`scripts/verify/verify-pty.py` 13/13、`scripts/verify/verify-proc.py` 14/14、`scripts/verify/verify-computer.py` 12/12、`scripts/verify/verify-pair.py` 11/11、`scripts/verify/verify-notify.py` 9/9、`go test ./...` 全绿。
 
 ## 备注
 

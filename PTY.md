@@ -32,7 +32,7 @@ WS 帧复用 `exec.input`（`{type,id,data(base64)}`），node 侧新增处理�
 
 ## 验收
 
-`verify-pty.py`（随机端口 + 临时 data-dir，自起自清，不碰 18790 与 `C:\Programs\talon`）：
+`scripts/verify/verify-pty.py`（随机端口 + 临时 data-dir，自起自清，不碰 18790 与 `C:\Programs\talon`）：
 
 ```
 13/13 通过  ALL PASS
@@ -47,7 +47,7 @@ WS 帧复用 `exec.input`（`{type,id,data(base64)}`），node 侧新增处理�
   PTY 会话 signal TERM → code=130
 ```
 
-回归：`python verify.py --exe …` → **21/21 ALL PASS**；`go build ./...`、`go vet ./...`、`go test ./...` 全过；Linux 交叉编译通过。
+回归：`python scripts/verify/verify.py --exe …` → **21/21 ALL PASS**；`go build ./...`、`go vet ./...`、`go test ./...` 全过；Linux 交叉编译通过。
 
 ## 已知瑕疵
 

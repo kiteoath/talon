@@ -95,16 +95,16 @@ if claimed != "" && !ValidNodeID(claimed) { 记 warn 审计；仍用 derived }
 
 只在本机 node 的启动参数里加了 `--allow-local-hub`，未改任何断言：
 
-- `verify.py`（3 处：spawn helper + 两次直接 Popen）
-- `verify-pty.py`
-- `verify-proc.py`
-- `verify-computer.py`
-- `verify-pair.py`（4 处）
-- `verify-notify.py`
-- `verify-lease.py`
-- `verify-limit.py`
+- `scripts/verify/verify.py`（3 处：spawn helper + 两次直接 Popen）
+- `scripts/verify/verify-pty.py`
+- `scripts/verify/verify-proc.py`
+- `scripts/verify/verify-computer.py`
+- `scripts/verify/verify-pair.py`（4 处）
+- `scripts/verify/verify-notify.py`
+- `scripts/verify/verify-lease.py`
+- `scripts/verify/verify-limit.py`
 
-`verify-mcp.py`、`verify-exec-cli.py`、`verify-nodeid.py`、
+`scripts/verify/verify-mcp.py`、`scripts/verify/verify-exec-cli.py`、`scripts/verify/verify-nodeid.py`、
 `verify-linux-caps.sh` 未改。
 
 ## 构建 / 测试 / vet
@@ -217,8 +217,8 @@ approved”这条最依赖时序的检查），未出现一次 pending。
 6. UI 的“重启节点”若配置指向本机 hub，同样会被新闸拒绝（它最终执行
    `talon node`）；这是同机互斥的预期结果，需要显式放行时应在命令行加
    `--allow-local-hub`。
-7. `verify-nodeid.py` 第 244 行用
+7. `scripts/verify/verify-nodeid.py` 第 244 行用
    `((pc or {}).get("code") or {}).get("code")` 读取配对码，而仓库既有的
-   `POST /pair/code` 返回 `{"code":"XXXX-XXXX",...}`（字符串，`verify-pair.py`
+   `POST /pair/code` 返回 `{"code":"XXXX-XXXX",...}`（字符串，`scripts/verify/verify-pair.py`
    也按字符串使用）。该表达式会抛 `AttributeError`。按硬约束未修改任何
    `verify-*.py`，第 4 项行为改由上面的独立探针验证。

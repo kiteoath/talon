@@ -175,7 +175,7 @@ talon mcp --http :18791                # Streamable HTTP 传输
 
 ---
 
-## 8. 验收（`verify-mcp.py`）
+## 8. 验收（`scripts/verify/verify-mcp.py`）
 
 自起临时 hub + 临时 data-dir，随机空闲端口，跑完自清理。**10 条全绿才算完成**：
 
@@ -212,8 +212,8 @@ talon mcp --http :18791                # Streamable HTTP 传输
 
 | 项 | 谁 |
 |---|---|
-| 本契约、`verify-mcp.py` | 主 agent |
+| 本契约、`scripts/verify/verify-mcp.py` | 主 agent |
 | `internal/mcp/` 实现、`cmd/talon` 接子命令 | dsh |
-| 最终验收（亲手跑 verify-mcp.py） | 主 agent |
+| 最终验收（亲手跑 scripts/verify/verify-mcp.py） | 主 agent |
 
 预估：实现 2 天（stdio + HTTP + 11 个工具 + 错误映射），验收脚本半天。

@@ -1,0 +1,8 @@
+{
+  "name": "talon",
+  "label": "Talon 节点",
+  "description": "查看节点与能力、批准连接、向在线节点发命令看结果",
+  "icon": "Server",
+  "version": "0.4.0",
+  "api": "plugin_api.py"
+}

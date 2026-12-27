@@ -32,7 +32,7 @@ computer.act
 
 ## 验收
 
-`verify-computer.py` + `verify-computer-harness.ps1`：起一个 WinForms 窗口（自己写控件屏幕坐标），用 `computer.act` 真点、真打字、真按键，再读窗口状态确认：
+`scripts/verify/verify-computer.py` + `scripts/verify/verify-computer-harness.ps1`：起一个 WinForms 窗口（自己写控件屏幕坐标），用 `computer.act` 真点、真打字、真按键，再读窗口状态确认：
 
 ```
 12/12 通过  ALL PASS
@@ -46,7 +46,7 @@ computer.act
 
 生产冒烟（连 18790，只用安全动作）：click 桌面角落、key esc、参数校验，`21/21 ALL PASS`。
 
-回归：`verify.py` 21/21、`verify-pty.py` 13/13、`verify-proc.py` 14/14、`go test ./...` 全绿、Linux 交叉编译通过。
+回归：`scripts/verify/verify.py` 21/21、`scripts/verify/verify-pty.py` 13/13、`scripts/verify/verify-proc.py` 14/14、`go test ./...` 全绿、Linux 交叉编译通过。
 
 ## 已知限制
 
